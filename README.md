@@ -29,7 +29,9 @@ of routed experts). No model file is rewritten, no weight is requantized. It
 runs on the MLX Metal kernel's per-expert NVFP4 `global_scale` support from
 [ml-explore/mlx#4458](https://github.com/ml-explore/mlx/pull/4458), included in
 MLX 0.32.3. `make install` installs a release wheel. See [DESIGN.md](DESIGN.md)
-for the loader, resident mode, and streaming expert-cache design.
+for the loader, resident mode, and streaming expert-cache design, and
+[PERFORMANCE.md](PERFORMANCE.md) for measured speed, memory and expert-cache
+statistics.
 
 ## Prerequisites
 
