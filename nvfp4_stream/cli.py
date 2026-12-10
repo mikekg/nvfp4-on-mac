@@ -49,6 +49,12 @@ def _parser() -> argparse.ArgumentParser:
         "--compile", action="store_true", help="compile NVFP4 expert compute with MLX"
     )
     parser.add_argument(
+        "--compile-model",
+        action="store_true",
+        help="compile the whole one-token decode step "
+        "(Nemotron-H checkpoints that fit in memory)",
+    )
+    parser.add_argument(
         "--round-activations",
         action="store_true",
         help="round activations to NVFP4 before each NVFP4 matmul "
@@ -77,12 +83,22 @@ def main(argv=None) -> None:
     expert_mode = select_expert_mode(
         args.expert_mode if index.moe_layers else "resident", index.source_bytes
     )
-    compile_experts = args.compile and bool(index.moe_layers)
+    if args.compile_model and (
+        index.model_type != "nemotron_h" or expert_mode != "resident"
+    ):
+        raise SystemExit(
+            "--compile-model needs a Nemotron-H checkpoint in resident expert mode"
+        )
+    # A compiled decode step already contains the expert computation.
+    compile_experts = (
+        args.compile and bool(index.moe_layers) and not args.compile_model
+    )
     summary["expert_mode"] = expert_mode
     summary["format"] = index.quant_algo or index.config.get(
         "torch_dtype", "unknown"
     )
     summary["compile"] = compile_experts
+    summary["compile_model"] = args.compile_model
     summary["round_activations"] = args.round_activations
     summary["runs"] = args.runs
     summary["expert_stats"] = args.expert_stats
@@ -140,6 +156,14 @@ def main(argv=None) -> None:
                 add_generation_prompt=True,
                 return_dict=False,
             )
+        if args.compile_model:
+            from .compile_model import enable_model_compile
+
+            prompt_tokens = len(
+                tokenizer.encode(prompt) if isinstance(prompt, str) else prompt
+            )
+            positions = prompt_tokens + max(args.max_tokens, 0) + 1
+            enable_model_compile(model, capacity=-(-positions // 64) * 64)
         sampler = make_sampler(temp=args.temp, top_p=args.top_p)
         run_stats = []
         for run in range(1, args.runs + 1):
@@ -173,6 +197,7 @@ def main(argv=None) -> None:
             stats.update(
                 run=run,
                 compile=compile_experts,
+                compile_model=args.compile_model,
                 prompt_tokens=response.prompt_tokens,
                 prompt_tps=response.prompt_tps,
                 generation_tokens=response.generation_tokens,

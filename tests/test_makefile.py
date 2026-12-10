@@ -14,7 +14,16 @@ def run():
     assert 'install -q "mlx>=0.32.3"' in install
     assert "mlx.git@main" not in install
     assert "install -q -e mlx-lm\n" in install
-    assert "checkout -q a537041adc86d73cfae4cc1375b2c8851c652c60" in install
+    assert "hf download" not in install
+    assert "checkout -q" in install and "checkout -q v" not in install
+    pinned = subprocess.check_output(
+        ["make", "-n", "install", "MLX_LM_REF=v0.32.2"], cwd=repo, text=True,
+    )
+    assert '[ -z "v0.32.2" ] ||' in pinned and "checkout -q v0.32.2" in pinned
+    elsewhere = subprocess.check_output(
+        ["make", "-n", "test-compile-model", f"MODEL_DIR={repo}"], cwd=repo, text=True,
+    )
+    assert f"--model {repo} " in elsewhere and "--compile-model" in elsewhere
     plain = subprocess.check_output(["make", "-n", "test"], cwd=repo, text=True)
     rounded = subprocess.check_output(
         ["make", "-n", "test", "ROUND_ACTIVATIONS=1"], cwd=repo, text=True,

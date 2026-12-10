@@ -5,13 +5,13 @@ shared format across the AI community: hardware and software providers alike are
 adopting and supporting it because it gets the best compression with the best
 quality, thanks to adaptive per-block scaling. Nemotron 3 Super 120B is the
 first model in the Nemotron 3 family pretrained natively in NVFP4, rather than
-quantized down after the fact. I wanted to see it run on a Mac, with NVFP4 
-weights, without no requantizing, GGUF conversion or other preprocessing -- 
-because that means you can run any NVFP4 model (subject to operator support) 
-on your Mac. nvfp4-stream runs the original 
+quantized down after the fact. I wanted to see it run on a Mac, with NVFP4
+weights, with no requantizing, GGUF conversion or other preprocessing --
+because that means you can run any NVFP4 model (subject to operator support)
+on your Mac. nvfp4-stream runs the original
 `nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4` NVFP4 checkpoint in the
 ModelOpt layout
-straight off disk on your Apple Silicon Mac. If you want to see NVFP4 running 
+straight off disk on your Apple Silicon Mac. If you want to see NVFP4 running
 on a GPU instead, including for free on the Colab T4 tier, see
 [nvfp4-on-turing](https://github.com/mikekg/nvfp4-on-turing) for a Google Colab
 version.
@@ -71,12 +71,29 @@ Nano 30B is also `model_type: nemotron_h`, so the adapter reads its expert
 layout the same way it reads Super's. On the tested 36 GB M3 Pro it runs fully
 resident, using 20.07 GB peak memory and generating at 32.78 tokens/second.
 
-`make all` downloads the selected checkpoint, installs MLX and
-mlx-lm (a fresh clone is pinned to `MLX_LM_REF`, the mlx-lm commit this
-adapter was written against; later mlx-lm does not load these checkpoints) and
-installs the adapter, applies the mlx-lm final-lookahead patch, asks the model
-for the capital of Austria as a sanity check, then runs the two benchmarks
-below.
+`make all` installs MLX, mlx-lm and the adapter, applies the mlx-lm
+final-lookahead patch, downloads the selected checkpoint if `MODEL_DIR` does
+not hold one, asks the model for the capital of Austria as a sanity check, then
+runs the two benchmarks below.
+
+A checkpoint that is already on disk runs in place, with no download:
+
+```sh
+make test MODEL_DIR=~/models/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4
+```
+
+### mlx-lm version
+
+The adapter runs on current mlx-lm. `make install` clones mlx-lm `main`; it was
+tested with mlx-lm `3c5fda5` (2026-12-01, 0.32.3.dev) and MLX 0.32.5. To use
+another revision, pass a commit, tag or branch when the clone is first made:
+
+```sh
+make install MLX_LM_REF=3c5fda5
+```
+
+An existing `mlx-lm/` clone is left as it is; update it with `git -C mlx-lm
+pull`. mlx-lm needs Python 3.11 or later.
 
 To run the benchmarks on their own:
 
@@ -106,15 +123,31 @@ Rounding only applies to modules whose checkpoint metadata is `NVFP4`.
 `W4A16_NVFP4` modules never round. Rounding adds a quantize and dequantize pass
 and gives no speedup on Metal. The run's stats JSON records `round_activations`.
 
-## Tests
+## Whole-model compilation
 
-No GPU model or download is needed:
+`--compile` compiles the routed-expert computation only. `--compile-model`
+compiles the complete one-token decode step (Mamba, attention, router and
+experts) into one MLX program. It needs a Nemotron-H checkpoint that runs in
+resident expert mode:
 
 ```sh
-.venv/bin/python tests/test_makefile.py
-.venv/bin/python tests/test_cli.py
-.venv/bin/python tests/test_resident.py
+make test-compile-model MODEL_DIR=~/models/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4
 ```
+
+Prefill stays interpreted. See [DESIGN.md](DESIGN.md#prefill-and-compilation)
+for how the attention cache is made compilable.
+
+## Tests
+
+No checkpoint or download is needed:
+
+```sh
+make unit-test
+```
+
+It runs `tests/test_makefile.py`, `tests/test_cli.py`, `tests/test_resident.py`
+and `tests/test_compile_model.py` with the venv's Python. Each also runs on its
+own, for example `.venv/bin/python tests/test_resident.py`.
 
 ## Calling the CLI directly
 
@@ -156,6 +189,7 @@ Options:
 | `--check-only` | Validate and summarize the checkpoint without loading the model |
 | `--mlx-cache-gib GIB` | MLX cache limit; default `0.5` GiB |
 | `--compile` | Compile NVFP4 expert compute with MLX |
+| `--compile-model` | Compile the complete decode step with MLX. Nemotron-H in resident expert mode only; replaces `--compile` |
 | `--round-activations` | Round activations to NVFP4 before each NVFP4 matmul. Off by default: activations stay in their working dtype and only the weights are NVFP4 |
 | `--runs N` | Sequential runs sharing one loaded model and expert cache; default `1` |
 
@@ -163,16 +197,28 @@ Options:
 
 | Target | Does |
 |---|---|
-| `make download` / `make model` | Downloads the NVFP4 checkpoint from Hugging Face |
-| `make install` | Creates a venv and installs release MLX, mlx-lm, and this adapter |
+| `make download` / `make model` | Downloads `MODEL_ID` from Hugging Face into `MODEL_DIR` |
+| `make install` | Creates a venv and installs release MLX, mlx-lm `main`, and this adapter |
 | `make patch` | Applies the mlx-lm final-lookahead patch |
+| `make unit-test` | Runs the offline tests; no checkpoint needed |
 | `make test` | Asks the model for the capital of Austria |
-| `make test-compile` | Runs the same test with MLX compilation |
+| `make test-compile` | Runs the same test with compiled expert compute |
+| `make test-compile-model` | Runs the same test with the whole decode step compiled |
 | `make run` | Runs the interpreted Metal essay `RERUN_INTERPRETED` times and writes the metrics to `interpreted-runs.json` |
-| `make run-compile` | Runs the compiled Metal essay `RERUN_COMPILED` times and writes the metrics to `compile-runs.json` |
+| `make run-compile` | Runs the essay with `--compile` `RERUN_COMPILED` times and writes the metrics to `compile-runs.json` |
+| `make run-compile-model` | Runs the essay with `--compile-model` `RERUN_COMPILED` times and writes the metrics to `compile-model-runs.json` |
 | `make metal-bench` | Times a 500-token essay on Metal |
 | `make cpu-bench` | Times the short capital-of-Austria prompt CPU-only |
-| `make all` | Runs all of the above in order |
+| `make all` | Runs `test`, `metal-bench` and `cpu-bench` |
 | `make clean` | Removes the venv |
 
-Override the rerun counts with `RERUN_INTERPRETED` and `RERUN_COMPILED`.
+Every target that runs the model installs first and downloads the checkpoint
+only when `MODEL_DIR` holds none.
+
+| Variable | Does |
+|---|---|
+| `MODEL_ID` | Hugging Face repository to download; default Nemotron 3 Super 120B |
+| `MODEL_DIR` | Checkpoint directory to run; default `models/<name of MODEL_ID>` |
+| `MLX_LM_REF` | mlx-lm revision for a fresh clone; default `main` |
+| `ROUND_ACTIVATIONS` | `1` passes `--round-activations` |
+| `RERUN_INTERPRETED`, `RERUN_COMPILED` | Run counts for `run`, `run-compile` and `run-compile-model`; default `2` |

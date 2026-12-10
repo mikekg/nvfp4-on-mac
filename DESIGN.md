@@ -106,8 +106,9 @@ resident mode and builds no `ExpertPool` objects. The loader keeps NVFP4 weights
 packed, converts FP8 weights to BF16, and leaves BF16 weights unchanged.
 
 Expert-cache budgets, workers, and statistics have no work to perform for a
-dense-only checkpoint. `--compile` currently compiles only routed-expert
-computation, so dense-only runs report compilation as disabled.
+dense-only checkpoint. `--compile` compiles only routed-expert computation, so
+dense-only runs report it as disabled. `--compile-model` applies to dense
+Nemotron-H checkpoints as well.
 
 ## Prefill and compilation
 
@@ -120,21 +121,35 @@ cache management, reloads, remapping, and statistics stay outside the compiled
 function. Cache slots are fixed MLX tensors, so their contents can change
 without rebuilding the compiled function.
 
-The complete model is not compiled. Mamba state is not the obstacle: MLX-LM
-keeps the convolution history and SSM state as arrays in a list, and a compiled
-decode step that registers those lists as `mx.compile` inputs and outputs
-carries the state from token to token.
+`--compile-model` compiles the complete one-token decode step of a Nemotron-H
+model in resident expert mode. It replaces `--compile`. Two properties of the
+stock model decide what it has to change:
 
-Two other things prevent it:
+- Mamba state compiles as it is. MLX-LM keeps the convolution history and SSM
+  state as arrays in a list, and a compiled step that registers those lists as
+  `mx.compile` inputs and outputs carries the state from token to token.
+- MLX-LM's attention `KVCache` does not. It tracks its write position in a
+  Python integer, which a compiled function advances only while it is traced,
+  so every later token would be written to the same position.
 
-- MLX-LM's attention `KVCache` tracks its write position in a Python integer.
-  A compiled function advances that integer only while it is traced, so every
-  later token would be written to the same position. Compiling a hybrid model
-  needs an attention cache whose whole state is arrays, such as a
-  fixed-capacity buffer with the write position held in an array.
-- In streaming mode the routed MLP copies the router's expert IDs to the host
-  to manage the expert cache and read missing experts. That cannot run inside a
-  compiled function. Resident mode has no such step.
+`enable_model_compile` therefore gives the model a `StaticKVCache` for each
+attention layer. During prefill it behaves like `KVCache`, writing into a
+buffer allocated once for the prompt plus `--max-tokens`, rounded up to 64
+positions. At the first one-token step the cache state becomes arrays only: the
+key and value buffers and the write position. The compiled step writes the new
+key and value at that position, masks attention to the positions written so
+far, and advances the position, all as array operations, so the same compiled
+program serves every token. The step falls back to the interpreted model for
+prefill and for a batch. When the buffer is full, one interpreted step grows it
+by 256 positions and decode is compiled again for the larger buffer.
+
+A compiled step rewrites and attends over the whole buffer for each token, so
+its attention cost follows the buffer capacity, not the number of tokens
+written.
+
+Streaming mode cannot use `--compile-model`: its routed MLP copies the router's
+expert IDs to the host to manage the expert cache and read missing experts, and
+that cannot run inside a compiled function. Resident mode has no such step.
 
 MLX compilation is lazy. The first inference run includes JIT compilation for
 the shapes it encounters, so its timing contains both compilation and
@@ -142,6 +157,42 @@ execution. Later `--runs` in the same process reuse those compiled programs.
 Running at least twice makes the distinction visible: run 1 reports cold-JIT
 performance, while run 2 reports warmed compiled inference for the same
 shapes. The model and expert pools remain loaded between those runs.
+
+## What MLX-LM provides
+
+The adapter runs on unmodified MLX-LM model code. MLX-LM supplies the model
+classes (Mamba, attention, routers, normalization, shared experts), their
+caches, the tokenizer and chat template, sampling and the generation loop. The
+loader asks MLX-LM for the model class of a checkpoint (`_get_classes`), so it
+does not depend on where MLX-LM keeps a model's modules, and it chains to that
+class's own sanitizer for checkpoint layout work: key names, convolution axes,
+norm offsets and heads the model does not run.
+
+The adapter adds what MLX-LM does not have for these checkpoints:
+
+- The ModelOpt tensor layout. `weight_scale` becomes the NVFP4 block scales,
+  `weight_scale_2` the per-tensor `global_scale`, and `input_scale` the
+  optional activation scale. MLX-LM maps this layout for some model families,
+  not for Llama, Nemotron-H or Qwen3.5/3.6.
+- A dense NVFP4 linear with a per-tensor scale. MLX's `QuantizedLinear` has no
+  `global_scale`; the adapter runs a static weight as a one-entry
+  `gather_qmm` bank.
+- Mixed precision per module from `hf_quant_config.json`: NVFP4 packed, FP8
+  expanded to BF16, BF16 unchanged, and W4A4 against W4A16 for
+  `--round-activations`.
+- CPU execution. `gather_qmm` accepts `global_scale` on Metal only, so on the
+  CPU the adapter applies the scale after the matmul.
+- The header-only checkpoint index, the range reader and the expert pools that
+  make streaming possible.
+
+The loader passes `quantization_config: None` to MLX-LM. MLX-LM otherwise
+applies its own quantization handling to these checkpoints and stops, either on
+the `hf_quant_config.json` layout (`KeyError: 'quant_method'`) or on
+`MIXED_PRECISION`.
+
+One small patch to MLX-LM remains, `patches/mlx-lm-skip-final-lookahead.patch`.
+MLX-LM's generation loop computes one token past `--max-tokens` and discards
+it; in streaming mode that extra step reads experts from disk for nothing.
 
 ## Reported data
 
@@ -152,7 +203,7 @@ Every run reports:
   between bytes read and useful bytes is the cost of coalescing nearby ranges.
 - Prompt and generation token counts and throughput.
 - Peak memory, model load time, run time, cumulative process time, finish
-  reason, run number, and whether compilation was enabled.
+  reason, run number, and whether `--compile` or `--compile-model` was enabled.
 
 `--expert-stats` resets the cache and I/O counters before each run and adds:
 

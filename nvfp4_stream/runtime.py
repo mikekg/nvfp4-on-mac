@@ -343,7 +343,7 @@ def _static_nvfp4_module(weight_shape, scale_shape, bias: bool, round_activation
 def _resident_sanitizer(
     index: ModelOptIndex,
     pools: dict[int, ExpertPool],
-    base_sanitize=None,
+    base_sanitize,
     round_activations: bool = False,
 ):
     """Build the temporary in-memory sanitizer for dense and MoE loading."""
@@ -352,14 +352,12 @@ def _resident_sanitizer(
 
     def sanitize(model, weights):
         """Adapt lazy in-memory weights and modules to the runtime layout."""
-        weights = {
-            key: value
-            for key, value in weights.items()
-            if not key.startswith("mtp.") and ".experts." not in key
-        }
-
-        if base_sanitize is not None:
-            weights = base_sanitize(model, weights)
+        # Routed experts come from the pool. MLX-LM's own sanitizer does the
+        # rest of the layout work: key names, conv axes, heads it does not run.
+        weights = base_sanitize(
+            model,
+            {key: value for key, value in weights.items() if ".experts." not in key},
+        )
         for layer, pool in pools.items():
             routed_mlp(model, layer).switch_mlp = _expert_module(
                 pool, round_activations
@@ -438,9 +436,6 @@ def _resident_sanitizer(
                 )
             )
         }
-        for key, value in list(weights.items()):
-            if "conv1d.weight" in key and value.shape[-1] != 1:
-                weights[key] = value.moveaxis(2, 1)
         return weights
 
     return sanitize
@@ -459,7 +454,7 @@ def load_streaming_model(
     """Load common weights and prepare dense or pool-backed MoE inference."""
     import mlx.core as mx
     from mlx_lm import load
-    from mlx_lm.models import llama, nemotron_h, qwen2, qwen3_5_moe
+    from mlx_lm.utils import _get_classes
 
     if mx.default_device() == mx.gpu and "global_scale" not in (
         mx.gather_qmm.__doc__ or ""
@@ -470,12 +465,8 @@ def load_streaming_model(
         )
 
     model_dir = index.model_dir
-    model_module = {
-        "llama": llama,
-        "qwen2": qwen2,
-        "qwen3_5_moe": qwen3_5_moe,
-        "nemotron_h": nemotron_h,
-    }[index.model_type]
+    # MLX-LM resolves the model class itself, so its module layout can change.
+    model_class, _ = _get_classes(index.config)
     summary = index.expert_summary
     expert_mode = select_expert_mode(
         expert_mode if index.moe_layers else "resident", index.source_bytes
@@ -502,22 +493,25 @@ def load_streaming_model(
             for layer in index.moe_layers
         }
         with _SANITIZER_LOCK:
-            previous = model_module.Model.sanitize
-            model_module.Model.sanitize = _resident_sanitizer(
-                index,
-                pools,
-                previous if index.model_type != "nemotron_h" else None,
-                round_activations,
+            previous = model_class.sanitize
+            model_class.sanitize = _resident_sanitizer(
+                index, pools, previous, round_activations
             )
             try:
                 model, tokenizer = load(
                     str(model_dir),
                     lazy=True,
                     trust_remote_code=trust_remote_code,
-                    model_config={"num_hidden_layers": index.num_layers},
+                    model_config={
+                        "num_hidden_layers": index.num_layers,
+                        # This adapter builds every quantized module itself.
+                        # Without this, MLX-LM reads hf_quant_config.json and
+                        # fails on it (KeyError: 'quant_method').
+                        "quantization_config": None,
+                    },
                 )
             finally:
-                model_module.Model.sanitize = previous
+                model_class.sanitize = previous
 
         mx.eval(model.parameters())
         if expert_mode == "resident":
