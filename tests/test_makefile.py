@@ -30,6 +30,11 @@ def run():
     )
     assert "--round-activations" not in plain
     assert "--round-activations" in rounded
+    expanded = subprocess.check_output(
+        ["make", "-n", "test", "NO_FP8_KERNELS=1"], cwd=repo, text=True,
+    )
+    assert "--no-fp8-kernels" not in plain
+    assert "--no-fp8-kernels" in expanded
     patches = sorted((repo / "patches").glob("*.patch"))
     with tempfile.TemporaryDirectory() as directory:
         checkout = Path(directory) / "mlx-lm"

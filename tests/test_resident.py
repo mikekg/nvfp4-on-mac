@@ -19,6 +19,7 @@ from nvfp4_stream.reader import ExpertReader
 from nvfp4_stream.runtime import (
     ExpertPool,
     _expert_module,
+    _static_fp8_module,
     _static_nvfp4_module,
     aggregate_stats,
 )
@@ -204,6 +205,21 @@ def run(device) -> None:
             static_expected = x @ dense[0]["up_proj"].T
             mx.eval(static_result, static_expected)
             assert mx.allclose(static_result, static_expected, rtol=3e-2, atol=1).item()
+
+            # FP8 as stored by ModelOpt: E4M3 bytes and one float scale.
+            fp8_scale = mx.array(0.0173, mx.float32)
+            # Own keys: the checks below depend on the global random stream.
+            fp8_keys = mx.random.split(mx.random.key(1))
+            fp8_bytes = mx.to_fp8(
+                mx.random.normal((dims, 2 * dims), key=fp8_keys[0]) / fp8_scale
+            )
+            fp8 = _static_fp8_module(fp8_bytes.shape, bias=False)
+            fp8.weight = fp8_bytes.view(mx.uint32)
+            fp8.scales = mx.full((dims, 2 * dims // 32), 127, dtype=mx.uint8)
+            fp8.output_scale = fp8_scale
+            fp8_x = mx.random.normal((1, 3, 2 * dims), key=fp8_keys[1])
+            fp8_expected = fp8_x @ (mx.from_fp8(fp8_bytes, dtype=mx.float32) * fp8_scale).T
+            assert mx.allclose(fp8(fp8_x), fp8_expected, rtol=1e-4, atol=1e-4).item()
         finally:
             reader.close()
 

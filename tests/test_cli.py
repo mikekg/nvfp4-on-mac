@@ -9,6 +9,8 @@ def run():
     assert parser.parse_args(["--model", "m", "--round-activations"]).round_activations is True
     assert parser.parse_args(["--model", "m"]).compile_model is False
     assert parser.parse_args(["--model", "m", "--compile-model"]).compile_model is True
+    assert parser.parse_args(["--model", "m"]).fp8_kernels is True
+    assert parser.parse_args(["--model", "m", "--no-fp8-kernels"]).fp8_kernels is False
     print("CLI option defaults: PASS")
 
 

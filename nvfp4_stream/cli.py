@@ -60,6 +60,13 @@ def _parser() -> argparse.ArgumentParser:
         help="round activations to NVFP4 before each NVFP4 matmul "
         "(default: off, activations stay in their working dtype)",
     )
+    parser.add_argument(
+        "--fp8-kernels",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="run FP8 weights packed on MLX's FP8 kernel (default); "
+        "--no-fp8-kernels expands them to BF16 while loading",
+    )
     parser.add_argument("--runs", type=int, default=1)
     return parser
 
@@ -100,6 +107,7 @@ def main(argv=None) -> None:
     summary["compile"] = compile_experts
     summary["compile_model"] = args.compile_model
     summary["round_activations"] = args.round_activations
+    summary["fp8_kernels"] = args.fp8_kernels
     summary["runs"] = args.runs
     summary["expert_stats"] = args.expert_stats
     summary["source_gib"] = round(index.source_bytes / (1 << 30), 3)
@@ -141,6 +149,7 @@ def main(argv=None) -> None:
         trust_remote_code=args.trust_remote_code,
         expert_stats=args.expert_stats,
         round_activations=args.round_activations,
+        fp8_kernels=args.fp8_kernels,
     ) as (model, tokenizer, pools, reader):
         load_seconds = time.perf_counter() - started
         if compile_experts:

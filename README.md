@@ -19,8 +19,8 @@ version.
 ## What this is
 
 `nvfp4_stream` reads Hugging Face safetensors directly for Nemotron-H and dense
-Llama and Qwen2 checkpoints. It keeps NVFP4 packed, expands FP8 to BF16 in memory,
-and loads BF16 unchanged. It is not restricted to one specific model size.
+Llama and Qwen2 checkpoints. It keeps NVFP4 and FP8 packed, and loads BF16
+unchanged. It is not restricted to one specific model size.
 NVIDIA's Qwen3.6-35B-A3B-NVFP4 export (`qwen3_5_moe`) uses the same expert
 cache with SwiGLU and W4A16 computation; this adapter runs its text model.
 When the checkpoint fits in unified memory, all experts are loaded before
@@ -125,6 +125,19 @@ Rounding only applies to modules whose checkpoint metadata is `NVFP4`.
 `W4A16_NVFP4` modules never round. Rounding adds a quantize and dequantize pass
 and gives no speedup on Metal. The run's stats JSON records `round_activations`.
 
+## FP8 weights
+
+FP8 weights stay packed at one byte per weight and run on MLX's FP8 (`mxfp8`)
+matmul kernel. `--no-fp8-kernels`, or `NO_FP8_KERNELS=1` with any make target,
+expands them to BF16 while loading instead, at two bytes per weight:
+
+```sh
+make test                      # FP8 weights packed (default)
+make test NO_FP8_KERNELS=1     # FP8 weights expanded to BF16
+```
+
+The run summary records `fp8_kernels`.
+
 ## Whole-model compilation
 
 `--compile` compiles the routed-expert computation only. `--compile-model`
@@ -193,6 +206,7 @@ Options:
 | `--compile` | Compile NVFP4 expert compute with MLX |
 | `--compile-model` | Compile the complete decode step with MLX. Nemotron-H in resident expert mode only; replaces `--compile` |
 | `--round-activations` | Round activations to NVFP4 before each NVFP4 matmul. Off by default: activations stay in their working dtype and only the weights are NVFP4 |
+| `--fp8-kernels`, `--no-fp8-kernels` | Run FP8 weights packed on MLX's FP8 kernel (default), or expand them to BF16 while loading |
 | `--runs N` | Sequential runs sharing one loaded model and expert cache; default `1` |
 
 ## Makefile targets
@@ -223,4 +237,5 @@ only when `MODEL_DIR` holds none.
 | `MODEL_DIR` | Checkpoint directory to run; default `models/<name of MODEL_ID>` |
 | `MLX_LM_REF` | mlx-lm revision for a fresh clone; default `main` |
 | `ROUND_ACTIVATIONS` | `1` passes `--round-activations` |
+| `NO_FP8_KERNELS` | `1` passes `--no-fp8-kernels` |
 | `RERUN_INTERPRETED`, `RERUN_COMPILED` | Run counts for `run`, `run-compile` and `run-compile-model`; default `2` |

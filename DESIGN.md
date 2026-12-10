@@ -102,13 +102,27 @@ For checkpoints with routed experts, `--expert-mode resident` and
 
 A Nemotron-H or Llama checkpoint with no routed experts has nothing to cache or
 stream. All weights are loaded into unified memory, so the runtime reports
-resident mode and builds no `ExpertPool` objects. The loader keeps NVFP4 weights
-packed, converts FP8 weights to BF16, and leaves BF16 weights unchanged.
+resident mode and builds no `ExpertPool` objects. The loader keeps NVFP4 and
+FP8 weights packed and leaves BF16 weights unchanged.
 
 Expert-cache budgets, workers, and statistics have no work to perform for a
 dense-only checkpoint. `--compile` compiles only routed-expert computation, so
 dense-only runs report it as disabled. `--compile-model` applies to dense
 Nemotron-H checkpoints as well.
+
+## FP8 weights
+
+A ModelOpt FP8 tensor is E4M3 bytes and one float scale for the whole tensor.
+MLX's `mxfp8` matmul kernel takes the same E4M3 bytes with a power-of-two
+scale for every 32 values. The loader keeps the bytes as they are, sets every
+group scale to 2^0, and replaces the linear layer with one that calls
+`mx.quantized_matmul` in `mxfp8` mode and multiplies the result by the tensor
+scale. The weight costs one byte per value in memory, plus one scale byte per
+32 values.
+
+A tensor is expanded to BF16 instead when it does not belong to a plain linear
+layer, when its input width is not a multiple of 32, or when its scale is not a
+single value. `--no-fp8-kernels` expands every FP8 tensor.
 
 ## Prefill and compilation
 
@@ -178,8 +192,8 @@ The adapter adds what MLX-LM does not have for these checkpoints:
   `global_scale`; the adapter runs a static weight as a one-entry
   `gather_qmm` bank.
 - Mixed precision per module from `hf_quant_config.json`: NVFP4 packed, FP8
-  expanded to BF16, BF16 unchanged, and W4A4 against W4A16 for
-  `--round-activations`.
+  packed, BF16 unchanged, and W4A4 against W4A16 for `--round-activations`.
+- ModelOpt FP8 on MLX's `mxfp8` kernel. See [FP8 weights](#fp8-weights).
 - CPU execution. `gather_qmm` accepts `global_scale` on Metal only, so on the
   CPU the adapter applies the scale after the matmul.
 - The header-only checkpoint index, the range reader and the expert pools that
@@ -232,9 +246,9 @@ loaded.
 The loader supports dense, MoE, and mixed `model_type=nemotron_h` checkpoints,
 plus dense `model_type=llama` and `model_type=qwen2` checkpoints. Metadata may
 declare `NVFP4`, `MIXED_PRECISION`, or `FP8`; routed experts must use the NVFP4 tensor layout.
-Static FP8 weights are expanded to BF16 once while loading, and BF16 weights
-retain their checkpoint dtype. The loader reads checkpoint shards in place and
-never rewrites the checkpoint.
+Static FP8 weights stay packed, or are expanded to BF16 once while loading
+with `--no-fp8-kernels`, and BF16 weights retain their checkpoint dtype. The
+loader reads checkpoint shards in place and never rewrites the checkpoint.
 
 NVIDIA's `qwen3_5_moe` NVFP4 export is supported for text generation. Its
 three expert projections use SwiGLU and the same cache and disk reader.

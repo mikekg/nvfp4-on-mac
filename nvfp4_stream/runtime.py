@@ -359,15 +359,57 @@ def _static_nvfp4_module(weight_shape, scale_shape, bias: bool, round_activation
     return StaticNVFP4Linear()
 
 
+def _static_fp8_module(weight_shape, bias: bool):
+    """Build a linear that runs packed FP8 weights with MLX's mxfp8 kernel."""
+    import mlx.core as mx
+    import mlx.nn as nn
+
+    out_dims, in_dims = weight_shape
+
+    class StaticFP8Linear(nn.Module):
+        """Run E4M3 weights packed, with the tensor scale on the output.
+
+        ModelOpt FP8 is E4M3 bytes and one float scale per tensor. MLX's mxfp8
+        kernel takes E4M3 bytes and a power-of-two scale per 32 values, so the
+        group scales are all 2^0 and the tensor scale multiplies the result.
+        """
+        def __init__(self):
+            super().__init__()
+            self.weight = mx.zeros((out_dims, in_dims // 4), dtype=mx.uint32)
+            self.scales = mx.zeros((out_dims, in_dims // 32), dtype=mx.uint8)
+            self.output_scale = mx.ones((), dtype=mx.float32)
+            if bias:
+                self.bias = mx.zeros((out_dims,))
+
+        def __call__(self, x):
+            y = mx.quantized_matmul(
+                x,
+                self.weight,
+                scales=self.scales,
+                transpose=True,
+                group_size=32,
+                bits=8,
+                mode="mxfp8",
+            )
+            y = (y * self.output_scale).astype(y.dtype)
+            if "bias" in self:
+                y = y + self.bias
+            return y
+
+    return StaticFP8Linear()
+
+
 def _resident_sanitizer(
     index: ModelOptIndex,
     pools: dict[int, ExpertPool],
     base_sanitize,
     round_activations: bool = False,
+    fp8_kernels: bool = True,
 ):
     """Build the temporary in-memory sanitizer for dense and MoE loading."""
     import mlx.core as mx
-    from mlx.utils import tree_unflatten
+    import mlx.nn as nn
+    from mlx.utils import tree_flatten, tree_unflatten
 
     def sanitize(model, weights):
         """Adapt lazy in-memory weights and modules to the runtime layout."""
@@ -428,19 +470,52 @@ def _resident_sanitizer(
                 weights[f"{static_prefix}.input_global_scale"] = (
                     input_scale.astype(mx.float32).reshape(()) * NVFP4_SCALE_DENOM
                 )
-        if replacements:
-            model.update_modules(tree_unflatten(replacements))
-
+        linears = (
+            {
+                path
+                for path, module in tree_flatten(
+                    model.leaf_modules(), is_leaf=nn.Module.is_module
+                )
+                if isinstance(module, nn.Linear)
+            }
+            if fp8_kernels
+            else set()
+        )
         for key in list(weights):
             if not key.endswith(".weight"):
                 continue
             prefix = key[: -len(".weight")]
             scale_key = f"{prefix}.weight_scale"
-            if scale_key in weights:
+            if scale_key not in weights:
+                continue
+            weight, scale = weights[key], weights[scale_key].astype(mx.float32)
+            if (
+                prefix in linears
+                and weight.dtype == mx.uint8
+                and weight.ndim == 2
+                and weight.shape[1] % 32 == 0
+                and scale.size == 1
+            ):
+                # FP8 stays packed and runs on the mxfp8 kernel.
+                replacements.append(
+                    (
+                        prefix,
+                        _static_fp8_module(weight.shape, f"{prefix}.bias" in weights),
+                    )
+                )
+                weights[key] = weight.view(mx.uint32)
+                # E8M0 127 is 2^0: the group scales leave the E4M3 values as
+                # they are, and the tensor scale is applied to the output.
+                weights[f"{prefix}.scales"] = mx.full(
+                    (weight.shape[0], weight.shape[1] // 32), 127, dtype=mx.uint8
+                )
+                weights[f"{prefix}.output_scale"] = scale.reshape(())
+            else:
                 weights[key] = (
-                    mx.from_fp8(weights[key], dtype=mx.float32)
-                    * weights[scale_key].astype(mx.float32)
+                    mx.from_fp8(weight, dtype=mx.float32) * scale
                 ).astype(mx.bfloat16)
+        if replacements:
+            model.update_modules(tree_unflatten(replacements))
 
         weights = {
             key: value
@@ -469,6 +544,7 @@ def load_streaming_model(
     trust_remote_code: bool = False,
     expert_stats: bool = False,
     round_activations: bool = False,
+    fp8_kernels: bool = True,
 ):
     """Load common weights and prepare dense or pool-backed MoE inference."""
     import mlx.core as mx
@@ -514,7 +590,7 @@ def load_streaming_model(
         with _SANITIZER_LOCK:
             previous = model_class.sanitize
             model_class.sanitize = _resident_sanitizer(
-                index, pools, previous, round_activations
+                index, pools, previous, round_activations, fp8_kernels
             )
             try:
                 model, tokenizer = load(
