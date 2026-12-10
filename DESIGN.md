@@ -120,10 +120,21 @@ cache management, reloads, remapping, and statistics stay outside the compiled
 function. Cache slots are fixed MLX tensors, so their contents can change
 without rebuilding the compiled function.
 
-The complete Nemotron-H model is not compiled because generation mutates
-Mamba state and, in hybrid models, attention KV state. Those cache objects are
-not pure MLX array inputs and outputs, so compiling the model call would capture
-stale state rather than preserve token-to-token updates.
+The complete model is not compiled. Mamba state is not the obstacle: MLX-LM
+keeps the convolution history and SSM state as arrays in a list, and a compiled
+decode step that registers those lists as `mx.compile` inputs and outputs
+carries the state from token to token.
+
+Two other things prevent it:
+
+- MLX-LM's attention `KVCache` tracks its write position in a Python integer.
+  A compiled function advances that integer only while it is traced, so every
+  later token would be written to the same position. Compiling a hybrid model
+  needs an attention cache whose whole state is arrays, such as a
+  fixed-capacity buffer with the write position held in an array.
+- In streaming mode the routed MLP copies the router's expert IDs to the host
+  to manage the expert cache and read missing experts. That cannot run inside a
+  compiled function. Resident mode has no such step.
 
 MLX compilation is lazy. The first inference run includes JIT compilation for
 the shapes it encounters, so its timing contains both compilation and
