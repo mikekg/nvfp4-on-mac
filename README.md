@@ -72,7 +72,8 @@ layout the same way it reads Super's. On the tested 36 GB M3 Pro it runs fully
 resident, using 20.07 GB peak memory and generating at 32.78 tokens/second.
 
 `make all` downloads the selected checkpoint, installs MLX and
-mlx-lm (a fresh clone is pinned to `MLX_LM_REF`, default `v0.32.2`) and
+mlx-lm (a fresh clone is pinned to `MLX_LM_REF`, the mlx-lm commit this
+adapter was written against; later mlx-lm does not load these checkpoints) and
 installs the adapter, applies the mlx-lm final-lookahead patch, asks the model
 for the capital of Austria as a sanity check, then runs the two benchmarks
 below.

@@ -16,8 +16,10 @@ ROUND_ACTIVATIONS ?=
 RUN        := $(VENV)/bin/nvfp4-stream $(if $(ROUND_ACTIVATIONS),--round-activations)
 
 MLX_LM_DIR := mlx-lm
-# mlx-lm main dropped qwen3_5_moe, which this branch imports; a fresh clone is pinned to a release that has it.
-MLX_LM_REF ?= v0.32.2
+# A fresh clone is pinned to the mlx-lm commit this adapter was written against (2026-10-06).
+# Later mlx-lm reads hf_quant_config.json itself and fails on these checkpoints (KeyError: 'quant_method'),
+# and mlx-lm main no longer has the mlx_lm.models.qwen3_5_moe module this adapter imports.
+MLX_LM_REF ?= a537041adc86d73cfae4cc1375b2c8851c652c60
 EXPERT_BUDGET_GIB := 8
 RERUN_COMPILED ?= 2
 RERUN_INTERPRETED ?= 2
