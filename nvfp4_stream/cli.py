@@ -205,6 +205,25 @@ def _parser() -> argparse.ArgumentParser:
         "--raw-prompt", action="store_true", help="skip the chat template"
     )
     parser.add_argument(
+        "--think",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="--no-think asks the chat template for an answer without thinking",
+    )
+    parser.add_argument(
+        "--trust-remote-code",
+        action="store_true",
+        help="let the tokenizer run code from the checkpoint, and import "
+        "the model file a checkpoint names",
+    )
+    parser.add_argument(
+        "--model-file",
+        type=Path,
+        help="Nemotron 3.5 Bolt: path to txgsync's nemotron_bolt.py, whose "
+        "IQ2_XXS and NVFP4 layers and one-token block kernels are imported "
+        "as they are",
+    )
+    parser.add_argument(
         "--check-only",
         action="store_true",
         help="print the checkpoint summary and exit without loading",
@@ -236,6 +255,21 @@ def main(argv=None) -> None:
         plan = expert_plan(index, args.expert_mode, args.expert_budget_gib)
     except (FileNotFoundError, KeyError, ValueError) as error:
         raise SystemExit(str(error)) from error
+    model_file = args.model_file
+    if index.bolt:
+        if model_file is None and "model_file" in index.config:
+            # A directory laid out for mlx-vlm names the file itself. Importing
+            # it then follows from the checkpoint, not from the command line.
+            if not args.trust_remote_code:
+                raise SystemExit(
+                    "this checkpoint names a model file to import: pass "
+                    "--trust-remote-code or --model-file"
+                )
+            model_file = model_dir / index.config["model_file"]
+        if model_file is None:
+            raise SystemExit(
+                "Nemotron 3.5 Bolt needs --model-file <path to nemotron_bolt.py>"
+            )
     expert_mode = plan.mode
     compiled_experts = compile_experts(args, index, expert_mode)
     summary["expert_mode"] = expert_mode
@@ -277,6 +311,7 @@ def main(argv=None) -> None:
         expert_stats=args.expert_stats,
         round_activations=args.round_activations,
         fp8_kernels=args.fp8_kernels,
+        model_file=model_file,
     ) as (model, tokenizer, pools, reader):
         load_seconds = time.perf_counter() - started
         prompt = args.prompt

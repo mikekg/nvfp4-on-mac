@@ -14,7 +14,20 @@ MODEL_DIR  ?= models/$(notdir $(MODEL_ID))
 VENV       := .venv
 PY         := $(VENV)/bin/python3
 PIP        := $(VENV)/bin/pip
-RUN        := $(VENV)/bin/nvfp4-stream --verbose
+# ROUND_ACTIVATIONS=1 passes --round-activations (activations rounded to NVFP4).
+ROUND_ACTIVATIONS ?=
+# NO_FP8_KERNELS=1 passes --no-fp8-kernels (FP8 weights expanded to BF16).
+NO_FP8_KERNELS ?=
+# Nemotron 3.5 Bolt runs its IQ2_XXS and Q8_0 weights on the layers of
+# txgsync's model file. The file is downloaded from its repository and
+# imported as it is; it is not part of this repository.
+# BOLT_FILE_REV=<commit, tag or branch> selects another revision of it.
+BOLT_FILE_REPO ?= txgsync/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-MLX
+BOLT_FILE_REV  ?=
+BOLT_FILE      := third_party/nemotron_bolt.py
+BOLT           := $(findstring Bolt,$(MODEL_ID) $(MODEL_DIR))
+RUN        := $(VENV)/bin/nvfp4-stream --verbose $(if $(ROUND_ACTIVATIONS),--round-activations) \
+	$(if $(NO_FP8_KERNELS),--no-fp8-kernels) $(if $(BOLT),--model-file $(BOLT_FILE))
 
 MLX_LM_DIR := mlx-lm
 EXPERT_BUDGET_GIB := 8
@@ -26,10 +39,11 @@ GSM8K_LIMIT ?=
 PROMPT_TEST  := What is the capital of Austria?
 PROMPT_ESSAY := Write a 500-word essay about the beauty of Austria and its capital city.
 
-# What a target that runs the model needs.
-READY := install $(MODEL_DIR)/config.json
+# What a target that runs the model needs. The checkpoint is fetched only when
+# MODEL_DIR holds none; `make download` always resumes or refreshes it.
+READY := install patch $(if $(BOLT),$(BOLT_FILE)) $(MODEL_DIR)/config.json
 
-.PHONY: download model install unit-test test test-compile \
+.PHONY: download model install patch unit-test test-bolt test test-compile \
 	test-compile-model run run-compile run-compile-model all metal-bench \
 	cpu-bench gsm8k clean
 
@@ -52,7 +66,23 @@ install: $(VENV)/bin/python3
 		git clone https://github.com/ml-explore/mlx-lm.git $(MLX_LM_DIR); \
 	fi
 	$(PIP) install -q -e $(MLX_LM_DIR)
+	$(PIP) install -q mlx-vlm
 	$(PIP) install -q -e .
+
+$(BOLT_FILE): | $(VENV)/bin/python3
+	$(VENV)/bin/hf download $(BOLT_FILE_REPO) $(notdir $(BOLT_FILE)) \
+		$(if $(BOLT_FILE_REV),--revision $(BOLT_FILE_REV)) --local-dir $(dir $(BOLT_FILE))
+
+patch:
+	@patch="$(abspath patches/mlx-lm-skip-final-lookahead.patch)"; \
+		if git -C "$(MLX_LM_DIR)" apply --check "$$patch" 2>/dev/null; then \
+			git -C "$(MLX_LM_DIR)" apply "$$patch" || exit 1; \
+		elif git -C "$(MLX_LM_DIR)" apply --reverse --check "$$patch" 2>/dev/null; then \
+			echo "$$patch already applied, skipping"; \
+		else \
+			git -C "$(MLX_LM_DIR)" apply --check "$$patch"; \
+			exit 1; \
+		fi
 
 # Offline checks.
 unit-test: install

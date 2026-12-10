@@ -4,6 +4,7 @@
 models/
 eval-results/
 mlx-lm/
+third_party/
 *.egg-info/
 __pycache__/
 *.pyc

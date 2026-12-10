@@ -55,6 +55,19 @@ class TensorLoc:
 def _language_config(language: dict) -> dict:
     """Return a vision-language checkpoint's llm_config as a nemotron_h config."""
     language = dict(language, model_type="nemotron_h")
+    blocks = language.pop("block_configs", None)
+    if blocks:
+        # Nemotron 3.5 Bolt. The MoE sizes are those of the first MoE layer
+        # until each layer gets its own.
+        language.update(
+            {
+                key: value
+                for key, value in next(
+                    block for block in blocks if block["block_type"] == "moe"
+                ).items()
+                if key != "block_type"
+            }
+        )
     if language.get("time_step_limit"):
         # Transformers writes infinity as {"__float__": "Infinity"}.
         language["time_step_limit"] = [
@@ -85,6 +98,17 @@ def _all_moe_layers(config: dict) -> tuple[int, tuple[int, ...]]:
         raise ValueError("Qwen support requires routed experts in every layer")
     layers = int(config["num_hidden_layers"])
     return layers, tuple(range(layers))
+
+
+def _bolt_layers(config: dict) -> tuple[int, tuple[int, ...]]:
+    """Count the layers of Nemotron 3.5 Bolt, which lists a block per layer.
+
+    Its IQ2_XXS experts differ in count and width from layer to layer and load
+    with the rest of the model.
+    """
+    # ponytail: no expert streaming for Bolt; the language model is 22.4 GB.
+    # Add an IQ2_XXS pool if a smaller machine has to run it.
+    return len(config["block_configs"]), ()
 
 
 def _qwen_metadata_key(prefix: str) -> str:
@@ -125,6 +149,8 @@ class Family:
     metadata_required: bool = False
     # --compile-model can compile the one-token decode step.
     compile_model: bool = False
+    # Nemotron 3.5 Bolt: an imported model file runs its layers.
+    bolt: bool = False
 
 
 _DENSE = Family(layers=_dense_layers, unquantized=True)
@@ -138,6 +164,9 @@ _NEMOTRON_H_OMNI = replace(
     language_model=True,
     compile_model=False,
 )
+# Nemotron 3.5 Bolt has a vision-language model type and lists a block per
+# layer. Its tensors keep their prefix for the Bolt layout step.
+_BOLT = replace(_NEMOTRON_H_OMNI, layers=_bolt_layers, prefix="", bolt=True)
 FAMILIES = {
     "llama": _DENSE,
     "qwen2": _DENSE,
@@ -175,7 +204,13 @@ class ModelOptIndex:
         self.model_type = self.config.get("model_type")
         if self.model_type not in FAMILIES:
             raise ValueError(f"unsupported model type: {self.model_type}")
-        family = self.family = FAMILIES[self.model_type]
+        family = FAMILIES[self.model_type]
+        if family.language_model and "block_configs" in (
+            self.config.get(family.config_key) or {}
+        ):
+            family = _BOLT
+        self.family = family
+        self.bolt = family.bolt
         self.prefix = family.prefix
         hf_quant_path = self.model_dir / "hf_quant_config.json"
         hf_quant = (
@@ -226,11 +261,12 @@ class ModelOptIndex:
         self.source_bytes = sum(tensor.nbytes for tensor in self.tensors.values())
 
         config = self.config[family.config_key] if family.config_key else self.config
+        self.block_configs = config.get("block_configs")
+        self.num_layers, self.moe_layers = family.layers(config)
         self.language_config = None
         if family.language_model:
             config = self.language_config = _language_config(config)
         self.projections = family.projections
-        self.num_layers, self.moe_layers = family.layers(config)
         self.num_experts = int(config[family.experts_key]) if self.moe_layers else 0
         self.top_k = int(config["num_experts_per_tok"]) if self.moe_layers else 0
         self.expert_formats: dict[int, dict[str, str]] = {}

@@ -464,6 +464,38 @@ def _static_fp8_module(weight_shape, bias: bool):
     return StaticFP8Linear()
 
 
+def _static_q8_module(out_dims: int, in_dims: int):
+    """Build a linear that runs GGUF Q8_0 weights on MLX's 8-bit kernel."""
+    import mlx.core as mx
+    import mlx.nn as nn
+
+    class StaticQ8Linear(nn.Module):
+        """Run Q8_0 weights packed.
+
+        Q8_0 is w = d * q with q a signed byte and one d per 32 weights. MLX's
+        8-bit kernel computes w = scale * u + bias with u an unsigned byte, so
+        u = q + 128, scale = d and bias = -128 * d give the same weights.
+        """
+        def __init__(self):
+            super().__init__()
+            self.weight = mx.zeros((out_dims, in_dims // 4), dtype=mx.uint32)
+            self.scales = mx.zeros((out_dims, in_dims // 32), dtype=mx.float32)
+            self.biases = mx.zeros((out_dims, in_dims // 32), dtype=mx.float32)
+
+        def __call__(self, x):
+            return mx.quantized_matmul(
+                x,
+                self.weight,
+                scales=self.scales,
+                biases=self.biases,
+                transpose=True,
+                group_size=32,
+                bits=8,
+            ).astype(x.dtype)
+
+    return StaticQ8Linear()
+
+
 def _resident_sanitizer(
     index: ModelOptIndex,
     pools: dict[int, ExpertPool],
@@ -499,8 +531,9 @@ def _resident_sanitizer(
 
         # The authoritative Nemotron implementation routes in FP32. Keeping a
         # BF16 gate matmul can change the 22 selected experts out of 512.
+        # Bolt's fused MoE kernel reads the router weights as BF16.
         for key in weights:
-            if key.endswith(".mixer.gate.weight"):
+            if key.endswith(".mixer.gate.weight") and not index.bolt:
                 weights[key] = weights[key].astype(mx.float32)
 
         replacements = []
@@ -604,6 +637,165 @@ def _resident_sanitizer(
     return sanitize
 
 
+def import_model_file(path):
+    """Import a model file from outside this package, as it is."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("nvfp4_stream_model_file", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _bolt_block(block, bolt):
+    """Wrap a Nemotron-H block so one-token steps run on the imported kernels."""
+    import mlx.core as mx
+    import mlx.nn as nn
+
+    class BoltBlock(nn.Module):
+        """A MoE or Mamba block with a fused one-token step.
+
+        A step of one token of one sequence calls the imported file's
+        ``moe_decode`` or ``mamba_decode``, which run the block (after its
+        norm, through the residual) in a few Metal kernels. Every other call
+        is MLX-LM's block.
+        """
+        def __init__(self):
+            super().__init__()
+            self.norm = block.norm
+            self.mixer = block.mixer
+            self.block_type = block.block_type
+            self._block = block
+            self._moe = mx.compile(
+                lambda x: bolt.moe_decode(self.mixer, x, self.norm(x))
+            )
+            self._mamba = mx.compile(
+                lambda x, conv, ssm: bolt.mamba_decode(
+                    self.mixer, x, self.norm(x), conv, ssm
+                )
+            )
+
+        def __call__(self, x, mask=None, cache=None):
+            if x.shape[:2] == (1, 1) and mask is None:
+                if self.block_type == "E":
+                    return self._moe(x)
+                if (
+                    cache is not None
+                    and cache[0] is not None
+                    and cache[1] is not None
+                    and cache.lengths is None
+                ):
+                    y, cache[0], cache[1] = self._mamba(x, cache[0], cache[1])
+                    cache.advance(1)
+                    return y
+            return self._block(x, mask=mask, cache=cache)
+
+    return BoltBlock()
+
+
+def _bolt_layout(index: ModelOptIndex, bolt):
+    """Give MLX-LM's Nemotron-H model the layers and tensors of Nemotron 3.5 Bolt.
+
+    ``bolt`` is txgsync's nemotron_bolt.py, imported as it is. Its IQ2_XXS
+    layers and their Metal kernels run the experts, and its fused kernels run
+    the one-token step of the MoE and Mamba blocks; this function only puts
+    them where MLX-LM's model has dense layers. Q8_0 weights run on MLX's
+    8-bit kernel. The NVFP4 Mamba projections use the imported NVFP4 layer,
+    whose tensors the fused Mamba kernels read.
+    """
+    from dataclasses import replace
+
+    import mlx.core as mx
+    from mlx_lm.models.nemotron_h.layers import NemotronHMoE
+
+    def q8(weights, prefix, parent, name):
+        # A Q8_0 block is 34 bytes: an fp16 d, then 32 signed bytes.
+        blocks = weights.pop(f"{prefix}.weight")
+        out_dims, groups, _ = blocks.shape
+        setattr(parent, name, _static_q8_module(out_dims, groups * 32))
+        d = blocks[..., :2].view(mx.float16).reshape(out_dims, groups)
+        d = d.astype(mx.float32)
+        unsigned = blocks[..., 2:] ^ mx.array(0x80, dtype=mx.uint8)
+        weights[f"{prefix}.weight"] = unsigned.reshape(out_dims, -1).view(mx.uint32)
+        weights[f"{prefix}.scales"] = d
+        weights[f"{prefix}.biases"] = -128 * d
+
+    def iq2(weights, prefix, blocks):
+        weights[f"{prefix}.weight"], weights[f"{prefix}.scales"] = (
+            bolt.iq2xxs_planes(blocks)
+        )
+
+    def layout(model, weights):
+        # NVIDIA's checkpoint wraps the language model in a vision-language
+        # model. The vision tensors stay on disk.
+        weights = {
+            key.removeprefix("language_model."): value
+            for key, value in weights.items()
+            if key.startswith("language_model.")
+        }
+        layers = model.backbone.layers
+        for i, block in enumerate(layers):
+            prefix = f"backbone.layers.{i}.mixer"
+            if block.block_type == "*":
+                for name in ("q_proj", "k_proj", "v_proj", "o_proj"):
+                    q8(weights, f"{prefix}.{name}", block.mixer, name)
+            elif block.block_type == "M":
+                for name in ("in_proj", "out_proj"):
+                    key = f"{prefix}.{name}"
+                    packed = weights.pop(f"{key}.weight")
+                    setattr(
+                        block.mixer,
+                        name,
+                        bolt.NVFP4Linear(packed.shape[1] * 2, packed.shape[0]),
+                    )
+                    weights[f"{key}.weight"] = packed.view(mx.uint32)
+                    weights[f"{key}.scales"] = weights.pop(
+                        f"{key}.weight_scale"
+                    ).view(mx.uint8)
+                    weights[f"{key}.global_scale"] = weights.pop(
+                        f"{key}.weight_scale_2"
+                    )
+                layers[i] = _bolt_block(block, bolt)
+            elif block.block_type == "E":
+                # Each MoE layer has its own expert count and width.
+                sizes = {
+                    key: value
+                    for key, value in index.block_configs[i].items()
+                    if key != "block_type"
+                }
+                args = replace(model.args, **sizes)
+                mixer = block.mixer = NemotronHMoE(args)
+                for name in ("fc1_latent_proj", "fc2_latent_proj"):
+                    q8(weights, f"{prefix}.{name}", mixer, name)
+                experts = args.n_routed_experts
+                mixer.switch_mlp = bolt.IQ2SwitchMLP(
+                    args.moe_latent_size, args.moe_intermediate_size, experts
+                )
+                for source, target in (("up_proj", "fc1"), ("down_proj", "fc2")):
+                    iq2(
+                        weights,
+                        f"{prefix}.switch_mlp.{target}",
+                        mx.stack(
+                            [
+                                weights.pop(f"{prefix}.experts.{e}.{source}.weight")
+                                for e in range(experts)
+                            ]
+                        ),
+                    )
+                shared = mixer.shared_experts
+                width = args.moe_shared_expert_intermediate_size
+                shared.up_proj = bolt.IQ2Linear(args.hidden_size, width)
+                shared.down_proj = bolt.IQ2Linear(width, args.hidden_size)
+                for name in ("up_proj", "down_proj"):
+                    key = f"{prefix}.shared_experts.{name}"
+                    iq2(weights, key, weights.pop(f"{key}.weight")[None])
+                layers[i] = _bolt_block(block, bolt)
+        q8(weights, "lm_head", model, "lm_head")
+        return weights
+
+    return layout
+
+
 def load_streaming_model(
     index: ModelOptIndex,
     *,
@@ -614,6 +806,7 @@ def load_streaming_model(
     expert_stats: bool = False,
     round_activations: bool = False,
     fp8_kernels: bool = True,
+    model_file=None,
 ):
     """Load a checkpoint through MLX-LM with the adapter's quantized modules.
 
@@ -627,9 +820,18 @@ def load_streaming_model(
     from mlx_lm.utils import _get_classes
 
     model_dir = index.model_dir
-    # A vision-language checkpoint: MLX-LM builds its language model.
-    language_config = index.language_config or {}
-    model_class, _ = _get_classes({**index.config, **language_config})
+    # MLX-LM resolves the model class itself, so its module layout can change.
+    model_config = {
+        "num_hidden_layers": index.num_layers,
+        # This adapter builds every quantized module itself.
+        # Without this, MLX-LM reads hf_quant_config.json and
+        # fails on it (KeyError: 'quant_method').
+        "quantization_config": None,
+    }
+    if index.language_config:
+        # A vision-language checkpoint: MLX-LM builds its language model.
+        model_config.update(index.language_config, model_file=None)
+    model_class, _ = _get_classes({**index.config, **model_config})
     expert_mode, slots, _ = expert_plan(index, expert_mode, expert_budget_gib)
 
     reader = ExpertReader(index, workers=workers)
@@ -640,24 +842,31 @@ def load_streaming_model(
         }
         with _SANITIZER_LOCK:
             previous = model_class.sanitize
-            model_class.sanitize = _resident_sanitizer(
+            sanitize = _resident_sanitizer(
                 index, pools, previous, round_activations, fp8_kernels
             )
+            if index.bolt:
+                layout = _bolt_layout(index, import_model_file(model_file))
+                model_class.sanitize = lambda model, weights: sanitize(
+                    model, layout(model, weights)
+                )
+            else:
+                model_class.sanitize = sanitize
             try:
                 model, tokenizer = load(
                     str(model_dir),
                     lazy=True,
                     trust_remote_code=trust_remote_code,
-                    model_config={
-                        **language_config,
-                        "num_hidden_layers": index.num_layers,
-                        # The adapter builds the quantized modules.
-                        "quantization_config": None,
-                    },
+                    model_config=model_config,
                 )
             finally:
                 model_class.sanitize = previous
 
+        if index.bolt:
+            # One layer at a time: a layer's stacked experts replace the
+            # per-expert tensors before the next layer is read.
+            for layer in model.layers:
+                mx.eval(layer.parameters())
         mx.eval(model.parameters())
         if expert_mode == "resident":
             for pool in pools.values():

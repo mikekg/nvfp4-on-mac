@@ -109,6 +109,54 @@ A tensor is expanded to BF16 instead when it does not belong to a plain linear
 layer, when its input width is not a multiple of 32, or when its scale is not a
 single value. `--no-fp8-kernels` expands every FP8 tensor.
 
+## Nemotron 3.5 Bolt
+
+Bolt's checkpoint is a vision-language wrapper (`model_type=nemotron_h_omni`)
+around a Nemotron-H language model whose MoE layers each have their own expert
+count and width (`block_configs`). The loader builds MLX-LM's Nemotron-H model
+from the language config, takes the `language_model.` tensors, and gives every
+MoE layer a mixer of its own size. Three weight formats then get their layers:
+
+| Format | Weights | Runs on |
+|---|---|---|
+| IQ2_XXS, 2.06 bits per weight | Routed and shared experts | The `IQ2SwitchMLP` and `IQ2Linear` layers of the imported `nemotron_bolt.py` and their Metal kernels |
+| Q8_0, 8.5 bits per weight | Attention, latent projections, output head | MLX's 8-bit `mx.quantized_matmul` |
+| NVFP4 | Mamba input and output projections | The `NVFP4Linear` layer of the imported file: NVIDIA's packed bytes, block scales and `weight_scale_2`, on MLX's NVFP4 `mx.quantized_matmul` for prompts and on the fused Mamba kernels for one token |
+
+An IQ2_XXS tensor is a row of 66-byte blocks: an fp16 scale and 64 bytes of
+grid indices, signs and sub-block scales for 256 weights. The loader stacks a
+layer's experts and hands the blocks to the imported file's `iq2xxs_planes`,
+which splits them into the two arrays its layers take. A Q8_0 block is an fp16
+scale `d` and 32 signed bytes `q` with `w = d * q`. MLX's 8-bit kernel computes
+`w = scale * u + bias` with unsigned bytes, so the loader flips the top bit of
+each byte (`u = q + 128`) and sets `scale = d` and `bias = -128 * d`: the same
+weights, still one byte each.
+
+`nemotron_bolt.py` is imported from the path given by `--model-file` and is not
+part of this repository. The loader uses six names from it: the layers
+`IQ2SwitchMLP`, `IQ2Linear` and `NVFP4Linear`, the block splitter
+`iq2xxs_planes`, and the one-token block functions `moe_decode` and
+`mamba_decode`.
+
+A step of one token of one sequence takes the fused path. Each MoE and Mamba
+block is wrapped in a block of this package that calls `moe_decode` or
+`mamba_decode` with the block's mixer, its input and its norm output. The MoE
+function runs the router, the latent projections, the shared and routed
+experts and the residual in four Metal kernels; the Mamba function runs the
+input projection, convolution, state update, gated norm, output projection and
+residual in three, and returns the new convolution and state arrays for
+MLX-LM's cache. Every other call (a prompt, a batch, a masked step, the first
+step of an empty cache) goes to MLX-LM's block, which computes the same
+function with the same layers. The attention blocks are MLX-LM's.
+
+The fused MoE kernel reads the router matrix as BF16, so Bolt keeps the router
+in the checkpoint's BF16; the FP32 router cast of the other Nemotron
+checkpoints is not applied.
+
+The experts are not streamed. They load with the rest of the model, one layer
+at a time, so that a layer's stacked experts replace the per-expert tensors
+before the next layer is read.
+
 ## Prefill and compilation
 
 Resident prefill defaults to 2048 tokens. Streaming prefill defaults to
