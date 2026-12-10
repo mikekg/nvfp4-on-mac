@@ -170,6 +170,7 @@ never rewrites the checkpoint.
 
 NVIDIA's `qwen3_5_moe` NVFP4 export is supported for text generation. Its
 three expert projections use SwiGLU and the same cache and disk reader.
-Per-module `W4A16_NVFP4` metadata disables activation rounding while keeping
-weights packed; `NVFP4` retains the activation-rounding path. Qwen's attention,
+Activation rounding is off by default; `--round-activations` enables it for
+modules whose metadata is `NVFP4`. Per-module `W4A16_NVFP4` metadata never
+rounds activations, with or without the flag, and weights stay packed. Qwen's attention,
 recurrent state, shared experts, and checkpoint sanitization use MLX-LM.

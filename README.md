@@ -127,6 +127,7 @@ Options:
 | `--check-only` | Validate and summarize the checkpoint without loading the model |
 | `--mlx-cache-gib GIB` | MLX cache limit; default `0.5` GiB |
 | `--compile` | Compile NVFP4 expert compute with MLX |
+| `--round-activations` | Round activations to NVFP4 before each NVFP4 matmul. Off by default: activations stay in their working dtype and only the weights are NVFP4 |
 | `--runs N` | Sequential runs sharing one loaded model and expert cache; default `1` |
 
 ## Makefile targets

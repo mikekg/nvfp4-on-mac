@@ -48,6 +48,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--compile", action="store_true", help="compile NVFP4 expert compute with MLX"
     )
+    parser.add_argument(
+        "--round-activations",
+        action="store_true",
+        help="round activations to NVFP4 before each NVFP4 matmul "
+        "(default: off, activations stay in their working dtype)",
+    )
     parser.add_argument("--runs", type=int, default=1)
     return parser
 
@@ -77,6 +83,7 @@ def main(argv=None) -> None:
         "torch_dtype", "unknown"
     )
     summary["compile"] = compile_experts
+    summary["round_activations"] = args.round_activations
     summary["runs"] = args.runs
     summary["expert_stats"] = args.expert_stats
     summary["source_gib"] = round(index.source_bytes / (1 << 30), 3)
@@ -117,6 +124,7 @@ def main(argv=None) -> None:
         workers=args.workers,
         trust_remote_code=args.trust_remote_code,
         expert_stats=args.expert_stats,
+        round_activations=args.round_activations,
     ) as (model, tokenizer, pools, reader):
         load_seconds = time.perf_counter() - started
         if compile_experts:

@@ -119,7 +119,7 @@ def run(device) -> None:
             pool = ExpertPool(
                 index, reader, layer=0, slots=experts, expert_stats=True
             )
-            module = _expert_module(pool)
+            module = _expert_module(pool, round_activations=True)
             module._forward = mx.compile(module._forward, inputs=pool.tensors)
             x = mx.random.normal((1, 1, dims), dtype=mx.bfloat16)
             indices = mx.array([[[0, 2]]], dtype=mx.uint32)
@@ -179,7 +179,9 @@ def run(device) -> None:
             assert stats["capacity_misses"] == 0
 
             qweight, scales, global_scale = quantized[(0, "up_proj")]
-            static = _static_nvfp4_module(qweight.shape, scales.shape, bias=False)
+            static = _static_nvfp4_module(
+                qweight.shape, scales.shape, bias=False, round_activations=True
+            )
             static.weight = mx.expand_dims(qweight, 0)
             static.scales = mx.expand_dims(scales, 0)
             static.global_scale = global_scale.reshape((1,))

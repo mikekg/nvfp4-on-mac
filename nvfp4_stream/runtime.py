@@ -242,7 +242,7 @@ def routed_mlp(model, layer: int):
     return block.mlp if model.model_type == "qwen3_5_moe" else block.mixer
 
 
-def _expert_module(pool: ExpertPool):
+def _expert_module(pool: ExpertPool, round_activations: bool = False):
     """Build a routed MLP that reads weights from one expert pool."""
     import mlx.core as mx
     import mlx.nn as nn
@@ -261,7 +261,8 @@ def _expert_module(pool: ExpertPool):
                 return _nvfp4_qmm(
                     value,
                     pool.tensors[projection],
-                    pool.input_global_scale_arrays.get(projection),
+                    pool.input_global_scale_arrays.get(projection)
+                    if round_activations else None,
                     slot_indices,
                 )
 
@@ -300,7 +301,7 @@ def _expert_module(pool: ExpertPool):
     return ExpertSwitchMLP()
 
 
-def _static_nvfp4_module(weight_shape, scale_shape, bias: bool, round_activations=True):
+def _static_nvfp4_module(weight_shape, scale_shape, bias: bool, round_activations=False):
     """Build a one-entry resident NVFP4 linear for a non-routed weight."""
     import mlx.core as mx
     import mlx.nn as nn
@@ -339,7 +340,12 @@ def _static_nvfp4_module(weight_shape, scale_shape, bias: bool, round_activation
     return StaticNVFP4Linear()
 
 
-def _resident_sanitizer(index: ModelOptIndex, pools: dict[int, ExpertPool], base_sanitize=None):
+def _resident_sanitizer(
+    index: ModelOptIndex,
+    pools: dict[int, ExpertPool],
+    base_sanitize=None,
+    round_activations: bool = False,
+):
     """Build the temporary in-memory sanitizer for dense and MoE loading."""
     import mlx.core as mx
     from mlx.utils import tree_unflatten
@@ -355,7 +361,9 @@ def _resident_sanitizer(index: ModelOptIndex, pools: dict[int, ExpertPool], base
         if base_sanitize is not None:
             weights = base_sanitize(model, weights)
         for layer, pool in pools.items():
-            routed_mlp(model, layer).switch_mlp = _expert_module(pool)
+            routed_mlp(model, layer).switch_mlp = _expert_module(
+                pool, round_activations
+            )
 
         # The authoritative Nemotron implementation routes in FP32. Keeping a
         # BF16 gate matmul can change the 22 selected experts out of 512.
@@ -376,7 +384,9 @@ def _resident_sanitizer(index: ModelOptIndex, pools: dict[int, ExpertPool], base
                 source_prefix = source_prefix.replace(
                     "language_model.model", "model.language_model", 1
                 ).removeprefix("language_model.")
-            round_activations = index.nvfp4_format(source_prefix) == "nvfp4"
+            rounding = round_activations and (
+                index.nvfp4_format(source_prefix) == "nvfp4"
+            )
             weight = weights.pop(weight_key).view(mx.uint32)
             scales = weights.pop(scale_key).view(mx.uint8)
             replacements.append(
@@ -386,7 +396,7 @@ def _resident_sanitizer(index: ModelOptIndex, pools: dict[int, ExpertPool], base
                         weight.shape,
                         scales.shape,
                         f"{static_prefix}.bias" in weights,
-                        round_activations,
+                        rounding,
                     ),
                 )
             )
@@ -397,7 +407,7 @@ def _resident_sanitizer(index: ModelOptIndex, pools: dict[int, ExpertPool], base
                 * NVFP4_SCALE_DENOM
             )
             input_scale = weights.pop(input_key)
-            if round_activations:
+            if rounding:
                 weights[f"{static_prefix}.input_global_scale"] = (
                     input_scale.astype(mx.float32).reshape(()) * NVFP4_SCALE_DENOM
                 )
@@ -444,6 +454,7 @@ def load_streaming_model(
     workers: int = 6,
     trust_remote_code: bool = False,
     expert_stats: bool = False,
+    round_activations: bool = False,
 ):
     """Load common weights and prepare dense or pool-backed MoE inference."""
     import mlx.core as mx
@@ -493,7 +504,10 @@ def load_streaming_model(
         with _SANITIZER_LOCK:
             previous = model_module.Model.sanitize
             model_module.Model.sanitize = _resident_sanitizer(
-                index, pools, previous if index.model_type != "nemotron_h" else None
+                index,
+                pools,
+                previous if index.model_type != "nemotron_h" else None,
+                round_activations,
             )
             try:
                 model, tokenizer = load(
