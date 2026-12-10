@@ -96,10 +96,13 @@ def run(device) -> None:
                 index, reader, layer=0, slots=2, expert_stats=True
             )
             stats_pool.ensure([0, 1])
-            stats_pool.ensure([2])
-            stats_pool.ensure([0])
+            stats_pool.ensure([2], generation=True)
+            stats_pool.ensure([0, 2], generation=True)
             stats = aggregate_stats({0: stats_pool}, reader, expert_stats=True)
             assert stats["misses"] == 4
+            assert stats["generation_hits"] == 1
+            assert stats["generation_misses"] == stats["generation_evictions"] == 2
+            assert 0 < stats["generation_bytes_read"] < stats["bytes_read"]
             assert stats["cold_misses"] == 3
             assert stats["capacity_misses"] == 1
             assert stats["misses"] == (

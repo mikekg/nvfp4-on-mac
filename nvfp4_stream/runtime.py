@@ -59,6 +59,8 @@ class ExpertPool:
         self.expert_stats = expert_stats
         self.hits = self.misses = self.evictions = 0
         self.cold_misses = self.capacity_misses = 0
+        # Hits, misses, evictions and bytes read by the single-token steps.
+        self.generation = np.zeros(4, dtype=np.int64)
         self._run_accessed_experts: set[int] = set()
         self._seen_experts: set[int] = set()
         self.input_global_scales: dict[str, np.float32] = {}
@@ -81,6 +83,7 @@ class ExpertPool:
         """Reset per-run counters without changing cache contents or LRU state."""
         self.hits = self.misses = self.evictions = 0
         self.cold_misses = self.capacity_misses = 0
+        self.generation[:] = 0
         self._run_accessed_experts.clear()
 
     def evaluate(self) -> None:
@@ -123,8 +126,24 @@ class ExpertPool:
         self.slot_table[expert] = slot
         return slot
 
-    def ensure(self, experts: list[int]) -> None:
-        """Ensure requested experts occupy materialized cache slots."""
+    def _counters(self) -> np.ndarray:
+        return np.array(
+            [self.hits, self.misses, self.evictions, self.reader.bytes_read],
+            dtype=np.int64,
+        )
+
+    def ensure(self, experts: list[int], generation: bool = False) -> None:
+        """Ensure requested experts occupy materialized cache slots.
+
+        ``generation`` marks a single-token step. MLX-LM runs one per generated
+        token, so those counters are exact per generated token.
+        """
+        before = self._counters()
+        self._ensure(experts)
+        if generation:
+            self.generation += self._counters() - before
+
+    def _ensure(self, experts: list[int]) -> None:
         if self.expert_stats:
             self._run_accessed_experts.update(experts)
         wanted = set(experts)
@@ -281,7 +300,7 @@ def _expert_module(pool: ExpertPool, round_activations: bool = False):
             selected = np.unique(host).size
             if selected <= pool.slots:
                 wanted = list(dict.fromkeys(int(i) for i in host.flat))
-                pool.ensure(wanted)
+                pool.ensure(wanted, generation=host.shape[:-1] == (1, 1))
                 mapped = mx.array(pool.remap(host), dtype=mx.uint32)
                 return self._forward(x, mapped)
             if host.ndim != 3 or host.shape[0] != 1:
@@ -563,4 +582,9 @@ def aggregate_stats(
             stats["unique_experts_accessed"] = sum(
                 len(pool._run_accessed_experts) for pool in pools.values()
             )
+            generation = sum(pool.generation for pool in pools.values())
+            for name, value in zip(
+                ("hits", "misses", "evictions", "bytes_read"), generation
+            ):
+                stats[f"generation_{name}"] = int(value)
     return stats

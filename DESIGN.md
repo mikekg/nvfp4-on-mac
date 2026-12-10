@@ -212,6 +212,12 @@ Every run reports:
   run.
 - `unique_experts_accessed`, the number of distinct layer/expert pairs used by
   a streaming run.
+- `generation_hits`, `generation_misses`, `generation_evictions`, and
+  `generation_bytes_read` for a streaming run: the same counters restricted to
+  the single-token steps. MLX-LM runs exactly one single-token step per
+  generated token, each selecting top-K experts in every MoE layer, so these
+  divide by the generated token count without remainder effects from prefill
+  chunks.
 
 Resident mode reports all experts loaded and zero inference-time cache
 activity. It omits `unique_experts_accessed` because resident inference does
