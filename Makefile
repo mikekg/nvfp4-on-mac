@@ -11,9 +11,13 @@ MODEL_DIR  := models/$(notdir $(MODEL_ID))
 VENV       := .venv
 PY         := $(VENV)/bin/python3
 PIP        := $(VENV)/bin/pip
-RUN        := $(VENV)/bin/nvfp4-stream
+# ROUND_ACTIVATIONS=1 passes --round-activations (activations rounded to NVFP4).
+ROUND_ACTIVATIONS ?=
+RUN        := $(VENV)/bin/nvfp4-stream $(if $(ROUND_ACTIVATIONS),--round-activations)
 
 MLX_LM_DIR := mlx-lm
+# mlx-lm main dropped qwen3_5_moe, which this branch imports; a fresh clone is pinned to a release that has it.
+MLX_LM_REF ?= v0.32.2
 EXPERT_BUDGET_GIB := 8
 RERUN_COMPILED ?= 2
 RERUN_INTERPRETED ?= 2
@@ -37,7 +41,8 @@ $(VENV)/bin/python3:
 
 install: $(VENV)/bin/python3 download
 	@if [ ! -d "$(MLX_LM_DIR)" ]; then \
-		git clone https://github.com/ml-explore/mlx-lm.git $(MLX_LM_DIR); \
+		git clone https://github.com/ml-explore/mlx-lm.git $(MLX_LM_DIR) && \
+		git -C $(MLX_LM_DIR) checkout -q $(MLX_LM_REF); \
 	fi
 	$(PIP) install -q "mlx>=0.32.3"
 	$(PIP) install -q -e $(MLX_LM_DIR)

@@ -72,6 +72,7 @@ layout the same way it reads Super's. On the tested 36 GB M3 Pro it runs fully
 resident, using 20.07 GB peak memory and generating at 32.78 tokens/second.
 
 `make all` downloads the selected checkpoint, installs MLX and
+mlx-lm (a fresh clone is pinned to `MLX_LM_REF`, default `v0.32.2`) and
 installs the adapter, applies the mlx-lm final-lookahead patch, asks the model
 for the capital of Austria as a sanity check, then runs the two benchmarks
 below.
@@ -86,6 +87,33 @@ make cpu-bench     # short capital-of-Austria prompt, CPU-only backend (CPU
 
 Both print the run's stats block (tokens/sec, peak memory, load time) after
 generation.
+
+## Activation rounding
+
+By default only the weights are NVFP4: activations stay in their working dtype
+(bf16/fp16) and are multiplied against the packed 4-bit weights. To also round
+activations to NVFP4 before each NVFP4 matmul, which matches NVFP4 activation
+numerics, pass `--round-activations`, or `ROUND_ACTIVATIONS=1` to any make
+target:
+
+```sh
+make test                         # weights NVFP4, activations unrounded (default)
+make test ROUND_ACTIVATIONS=1     # activations rounded to NVFP4
+```
+
+Rounding only applies to modules whose checkpoint metadata is `NVFP4`.
+`W4A16_NVFP4` modules never round. Rounding adds a quantize and dequantize pass
+and gives no speedup on Metal. The run's stats JSON records `round_activations`.
+
+## Tests
+
+No GPU model or download is needed:
+
+```sh
+.venv/bin/python tests/test_makefile.py
+.venv/bin/python tests/test_cli.py
+.venv/bin/python tests/test_resident.py
+```
 
 ## Calling the CLI directly
 

@@ -14,6 +14,13 @@ def run():
     assert 'install -q "mlx>=0.32.3"' in install
     assert "mlx.git@main" not in install
     assert "install -q -e mlx-lm\n" in install
+    assert "checkout -q v0.32.2" in install
+    plain = subprocess.check_output(["make", "-n", "test"], cwd=repo, text=True)
+    rounded = subprocess.check_output(
+        ["make", "-n", "test", "ROUND_ACTIVATIONS=1"], cwd=repo, text=True,
+    )
+    assert "--round-activations" not in plain
+    assert "--round-activations" in rounded
     patches = sorted((repo / "patches").glob("*.patch"))
     with tempfile.TemporaryDirectory() as directory:
         checkout = Path(directory) / "mlx-lm"
