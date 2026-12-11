@@ -665,7 +665,6 @@ def _bolt_block(block, bolt):
             self.norm = block.norm
             self.mixer = block.mixer
             self.block_type = block.block_type
-            self._block = block
             self._moe = mx.compile(
                 lambda x: bolt.moe_decode(self.mixer, x, self.norm(x))
             )
@@ -688,7 +687,9 @@ def _bolt_block(block, bolt):
                     y, cache[0], cache[1] = self._mamba(x, cache[0], cache[1])
                     cache.advance(1)
                     return y
-            return self._block(x, mask=mask, cache=cache)
+            # MLX-LM's block is held by this closure, not as a submodule, so
+            # the model tree lists its weights once.
+            return block(x, mask=mask, cache=cache)
 
     return BoltBlock()
 
