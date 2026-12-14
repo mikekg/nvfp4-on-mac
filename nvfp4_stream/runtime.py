@@ -509,7 +509,9 @@ def _resident_sanitizer(
     from mlx.utils import tree_flatten, tree_unflatten
 
     def sanitize(model, weights):
-        """Install the adapter's quantized modules and return their weights."""
+        """Adapt lazy in-memory weights and modules to the runtime layout."""
+        # FP8 tensors expanded to BF16 although FP8 kernels are on: (name, weights).
+        index.fp8_dequantized = []
         if index.prefix:
             # The language model of a vision-language checkpoint. The vision
             # tensors stay on disk.
@@ -614,9 +616,11 @@ def _resident_sanitizer(
                 )
                 weights[f"{prefix}.output_scale"] = scale.reshape(())
             else:
-                weights[key] = (mx.from_fp8(weight, dtype=mx.float32) * scale).astype(
-                    mx.bfloat16
-                )
+                if fp8_kernels:
+                    index.fp8_dequantized.append((key, weight.size))
+                weights[key] = (
+                    mx.from_fp8(weight, dtype=mx.float32) * scale
+                ).astype(mx.bfloat16)
         if replacements:
             model.update_modules(tree_unflatten(replacements))
 

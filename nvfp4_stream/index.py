@@ -147,14 +147,12 @@ class Family:
     metadata_key: Callable[[str], str] = str
     # The quantization metadata must name every NVFP4 layer.
     metadata_required: bool = False
-    # --compile-model can compile the one-token decode step.
-    compile_model: bool = False
     # Nemotron 3.5 Bolt: an imported model file runs its layers.
     bolt: bool = False
 
 
 _DENSE = Family(layers=_dense_layers, unquantized=True)
-_NEMOTRON_H = Family(layers=_pattern_layers, compile_model=True)
+_NEMOTRON_H = Family(layers=_pattern_layers)
 # A vision-language checkpoint (Nemotron 3.5 Super VL) holds a Nemotron-H
 # language model. The adapter runs the language model.
 _NEMOTRON_H_OMNI = replace(
@@ -162,7 +160,6 @@ _NEMOTRON_H_OMNI = replace(
     config_key="llm_config",
     prefix="language_model.",
     language_model=True,
-    compile_model=False,
 )
 # Nemotron 3.5 Bolt has a vision-language model type and lists a block per
 # layer. Its tensors keep their prefix for the Bolt layout step.

@@ -184,9 +184,11 @@ positions. At the first one-token step the cache state becomes arrays only: the
 key and value buffers and the write position. The compiled step writes the new
 key and value at that position, masks attention to the positions written so
 far, and advances the position, all as array operations, so the same compiled
-program serves every token. Prefill and batches run interpreted. When the
-buffer is full, one interpreted step grows it by 256 positions and decode is
-compiled again for the larger buffer.
+program serves every token. Llama and Qwen attention also read that position
+for their rotary embedding; while the cache is compiled it hands them the
+position array, so each token is rotated by its own position. The step falls back to the interpreted model for
+prefill and for a batch. When the buffer is full, one interpreted step grows it
+by 256 positions and decode is compiled again for the larger buffer.
 
 A compiled step rewrites and attends over the whole buffer for each token, so
 its attention cost follows the buffer capacity.

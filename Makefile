@@ -107,7 +107,7 @@ test-compile: $(READY)
 	$(RUN) --model $(MODEL_DIR) --expert-budget-gib $(EXPERT_BUDGET_GIB) \
 		--device metal --compile --prompt "$(PROMPT_TEST)" --max-tokens 50
 
-# Whole-model compile: Nemotron-H checkpoints that fit in memory.
+# Whole-model compile: checkpoints whose experts are resident.
 test-compile-model: $(READY)
 	$(RUN) --model $(MODEL_DIR) --expert-budget-gib $(EXPERT_BUDGET_GIB) \
 		--device metal --compile-model --prompt "$(PROMPT_TEST)" --max-tokens 50

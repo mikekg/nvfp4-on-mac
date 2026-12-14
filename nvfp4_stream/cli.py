@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
+import re
 import time
 from pathlib import Path
 
@@ -15,8 +15,26 @@ from .index import ModelOptIndex
 from .runtime import expert_plan, routed_mlp
 
 
-def add_model_options(parser: argparse.ArgumentParser, resident_chunk: int) -> None:
-    """Add the options nvfp4-stream and nvfp4-eval share."""
+def default_model_file(model_name: str) -> Path | None:
+    """Return the model file that model_files.json names for this model.
+
+    model_files.json, next to this module, maps a regular expression to a
+    model file. The first expression found in the model's directory name
+    wins. A relative path is taken from the directory that holds this package.
+    """
+    package = Path(__file__).parent
+    defaults = json.loads((package / "model_files.json").read_text())
+    for pattern, path in defaults.items():
+        if re.search(pattern, model_name):
+            return package.parent / Path(path).expanduser()
+    return None
+
+
+def _parser() -> argparse.ArgumentParser:
+    """Build the nvfp4-stream command line."""
+    parser = argparse.ArgumentParser(
+        description="Run a Nemotron ModelOpt (or other supported) checkpoint on MLX"
+    )
     parser.add_argument(
         "--model",
         metavar="DIR",
@@ -221,12 +239,20 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         help="Nemotron 3.5 Bolt: path to txgsync's nemotron_bolt.py, whose "
         "IQ2_XXS and NVFP4 layers and one-token block kernels are imported "
-        "as they are",
+        "as they are; default: the file model_files.json names for the model",
     )
     parser.add_argument(
         "--check-only",
         action="store_true",
         help="print the checkpoint summary and exit without loading",
+    )
+    parser.add_argument(
+        "--compile", action="store_true", help="compile NVFP4 expert compute with MLX"
+    )
+    parser.add_argument(
+        "--compile-model",
+        action="store_true",
+        help="compile the whole one-token decode step (resident experts)",
     )
     parser.add_argument(
         "--runs",
@@ -257,6 +283,8 @@ def main(argv=None) -> None:
         raise SystemExit(str(error)) from error
     model_file = args.model_file
     if index.bolt:
+        if model_file is None:
+            model_file = default_model_file(model_dir.name)
         if model_file is None and "model_file" in index.config:
             # A directory laid out for mlx-vlm names the file itself. Importing
             # it then follows from the checkpoint, not from the command line.
@@ -271,7 +299,13 @@ def main(argv=None) -> None:
                 "Nemotron 3.5 Bolt needs --model-file <path to nemotron_bolt.py>"
             )
     expert_mode = plan.mode
-    compiled_experts = compile_experts(args, index, expert_mode)
+    if args.compile_model and expert_mode != "resident":
+        raise SystemExit(
+            "--compile-model needs resident experts: a compiled step cannot "
+            "load streamed experts"
+        )
+    # A compiled decode step already contains the expert computation.
+    compile_experts = args.compile and bool(index.moe_layers) and not args.compile_model
     summary["expert_mode"] = expert_mode
     summary["format"] = index.quant_algo or index.config.get("torch_dtype", "unknown")
     summary["compile"] = compiled_experts
@@ -314,6 +348,19 @@ def main(argv=None) -> None:
         model_file=model_file,
     ) as (model, tokenizer, pools, reader):
         load_seconds = time.perf_counter() - started
+        # With FP8 kernels on, an FP8 tensor the kernel cannot take is expanded
+        # to BF16. Report each one: it was not asked for.
+        dequantized = getattr(index, "fp8_dequantized", [])
+        if dequantized:
+            print(
+                f"FP8 kernels: {len(dequantized)} FP8 tensors expanded to BF16 "
+                f"({2 * sum(size for _, size in dequantized) / 1e9:.3f} GB): "
+                + ", ".join(name for name, _ in dequantized)
+            )
+        if compile_experts:
+            for layer, pool in pools.items():
+                expert = routed_mlp(index, model, layer).switch_mlp
+                expert._forward = mx.compile(expert._forward, inputs=pool.tensors)
         prompt = args.prompt
         if not args.raw_prompt and tokenizer.has_chat_template:
             prompt = tokenizer.apply_chat_template(
@@ -363,6 +410,8 @@ def main(argv=None) -> None:
                 run=run,
                 compile=compiled_experts,
                 compile_model=args.compile_model,
+                fp8_dequantized_tensors=len(dequantized),
+                fp8_dequantized_gb=2 * sum(size for _, size in dequantized) / 1e9,
                 prompt_tokens=response.prompt_tokens,
                 prompt_tps=response.prompt_tps,
                 generation_tokens=response.generation_tokens,

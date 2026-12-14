@@ -78,7 +78,7 @@ selects another checkpoint.
 | `--top-p FLOAT` | Nucleus-sampling probability; default `1` |
 | `--raw-prompt` | Bypass the checkpoint chat template |
 | `--trust-remote-code` | Allow Hugging Face remote code while loading |
-| `--model-file FILE` | Nemotron 3.5 Bolt: path to txgsync's `nemotron_bolt.py`, whose IQ2_XXS and NVFP4 layers and one-token block kernels are imported as they are |
+| `--model-file FILE` | Nemotron 3.5 Bolt: path to txgsync's `nemotron_bolt.py`, whose IQ2_XXS and NVFP4 layers and one-token block kernels are imported as they are. Default: the file that `nvfp4_stream/model_files.json` names for the model |
 | `--check-only` | Validate and summarize the checkpoint without loading the model |
 | `--mlx-cache-gib GIB` | MLX cache limit; default `0.5` GiB |
 | `--compile` | Compile NVFP4 expert compute with MLX |

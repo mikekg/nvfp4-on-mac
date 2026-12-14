@@ -23,4 +23,4 @@ nvfp4-eval = "nvfp4_stream.evaluate:main"
 include = ["nvfp4_stream*"]
 
 [tool.setuptools.package-data]
-nvfp4_stream = ["tasks/*.yaml"]
+nvfp4_stream = ["tasks/*.yaml", "model_files.json"]

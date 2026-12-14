@@ -24,7 +24,20 @@ def _static_kv_cache_class():
             super().__init__()
             self.capacity = capacity
             self.static = None
+            self.tracing = False
             self._pos = None
+
+        @property
+        def offset(self):
+            # While the compiled step is traced the position is an array. A
+            # model that reads it there (rotary positions) then follows it
+            # from token to token instead of keeping the value it was traced
+            # with. Everywhere else it is the integer MLX-LM expects.
+            return self.static["offset"] if self.tracing else self._offset
+
+        @offset.setter
+        def offset(self, value):
+            self._offset = value
 
         def update_and_fetch(self, keys, values):
             """Store one step's keys and values and return all cached ones."""
@@ -58,12 +71,12 @@ def _static_kv_cache_class():
             self.static = {
                 "keys": self.keys,
                 "values": self.values,
-                "offset": mx.array(self.offset, mx.int32),
+                "offset": mx.array(self._offset, mx.int32),
             }
 
         def advance(self) -> None:
             """Mirror one compiled token in the eager attributes."""
-            self.offset += 1
+            self._offset += 1
             self.keys, self.values = self.static["keys"], self.static["values"]
 
         def thaw(self) -> None:
@@ -94,11 +107,9 @@ def enable_model_compile(model, capacity: int) -> None:
             if isinstance(entry, ArraysCache):
                 if any(item is None for item in entry.cache):
                     return False
-            elif (
-                not isinstance(entry, static_kv)
-                or entry.keys is None
-                or entry.offset >= entry.keys.shape[2]
-            ):
+            elif not isinstance(entry, static_kv) or entry.keys is None:
+                return False
+            elif entry._offset >= entry.keys.shape[2]:
                 return False
         return True
 
@@ -106,10 +117,15 @@ def enable_model_compile(model, capacity: int) -> None:
         """The model's class with its one-token decode calls compiled."""
 
         def make_cache(self):
-            """Make the model's cache with a StaticKVCache for each KVCache."""
+            # A model without make_cache gets MLX-LM's default: a KVCache per layer.
+            entries = (
+                super().make_cache()
+                if hasattr(base, "make_cache")
+                else [KVCache() for _ in self.layers]
+            )
             return [
                 static_kv(capacity) if isinstance(entry, KVCache) else entry
-                for entry in super().make_cache()
+                for entry in entries
             ]
 
         def __call__(self, inputs, cache=None, **kwargs):
@@ -128,13 +144,20 @@ def enable_model_compile(model, capacity: int) -> None:
                     entry.cache if isinstance(entry, ArraysCache) else entry.static
                     for entry in cache
                 ]
+
+                def step(tokens):
+                    # This body runs only while mx.compile traces it.
+                    for entry in statics:
+                        entry.tracing = True
+                    try:
+                        return base.__call__(self, tokens, cache=cache)
+                    finally:
+                        for entry in statics:
+                            entry.tracing = False
+
                 current.update(
                     cache=cache,
-                    step=mx.compile(
-                        lambda tokens: base.__call__(self, tokens, cache=cache),
-                        inputs=state,
-                        outputs=state,
-                    ),
+                    step=mx.compile(step, inputs=state, outputs=state),
                 )
             logits = current["step"](inputs)
             for entry in statics:
