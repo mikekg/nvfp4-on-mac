@@ -48,6 +48,18 @@ class TensorLoc:
     name: str
 
 
+def _language_config(language: dict) -> dict:
+    """Return a vision-language checkpoint's llm_config as MLX-LM's nemotron_h config."""
+    language = dict(language, model_type="nemotron_h")
+    if language.get("time_step_limit"):
+        # Transformers writes infinity as {"__float__": "Infinity"}.
+        language["time_step_limit"] = [
+            float(value["__float__"]) if isinstance(value, dict) else value
+            for value in language["time_step_limit"]
+        ]
+    return language
+
+
 class ModelOptIndex:
     """Index byte ranges and routed-expert metadata without reading payloads."""
 
@@ -58,13 +70,27 @@ class ModelOptIndex:
             raise FileNotFoundError(f"missing {config_path}")
         self.config = json.loads(config_path.read_text())
         self.model_type = self.config.get("model_type")
-        if self.model_type not in {"llama", "qwen2", "nemotron_h", "qwen3_5_moe"}:
+        # A vision-language checkpoint (Nemotron 3.5 Super VL) holds a
+        # Nemotron-H language model under this prefix. The adapter runs the
+        # language model: the index drops the prefix and every tensor outside
+        # it.
+        omni = self.model_type in {"nemotron_h_omni", "nemotron_h_nano_omni"}
+        self.prefix = "language_model." if omni else ""
+        self.language_config = None
+        if not omni and self.model_type not in {
+            "llama", "qwen2", "nemotron_h", "qwen3_5_moe"
+        }:
             raise ValueError(f"unsupported model type: {self.model_type}")
         hf_quant_path = self.model_dir / "hf_quant_config.json"
         hf_quant = (
             json.loads(hf_quant_path.read_text()) if hf_quant_path.is_file() else {}
         )
-        self.quantized_layers = hf_quant.get("quantization", {}).get("quantized_layers", {})
+        self.quantized_layers = {
+            key.removeprefix(self.prefix): value
+            for key, value in hf_quant.get("quantization", {})
+            .get("quantized_layers", {})
+            .items()
+        }
         self.quant_algo = (
             hf_quant.get("quantization", {}).get("quant_algo")
             or (self.config.get("quantization_config") or {}).get("quant_algo")
@@ -116,7 +142,11 @@ class ModelOptIndex:
             self.num_layers = int(self.config["num_hidden_layers"])
             self.moe_layers = ()
         else:
-            pattern = self.config.get("hybrid_override_pattern") or self.config.get(
+            if omni:
+                config = self.language_config = _language_config(
+                    self.config["llm_config"]
+                )
+            pattern = config.get("hybrid_override_pattern") or config.get(
                 "layers_block_type"
             )
             if not pattern:
@@ -144,8 +174,9 @@ class ModelOptIndex:
             header = json.loads(handle.read(header_size))
         data_start = 8 + header_size
         for name, item in header.items():
-            if name == "__metadata__":
+            if name == "__metadata__" or not name.startswith(self.prefix):
                 continue
+            name = name.removeprefix(self.prefix)
             begin, end = item["data_offsets"]
             dtype = item["dtype"]
             shape = tuple(item["shape"])

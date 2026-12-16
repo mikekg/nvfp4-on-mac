@@ -413,6 +413,14 @@ def _resident_sanitizer(
 
     def sanitize(model, weights):
         """Adapt lazy in-memory weights and modules to the runtime layout."""
+        if index.prefix:
+            # The language model of a vision-language checkpoint. The vision
+            # tensors stay on disk.
+            weights = {
+                key.removeprefix(index.prefix): value
+                for key, value in weights.items()
+                if key.startswith(index.prefix)
+            }
         # Routed experts come from the pool. MLX-LM's own sanitizer does the
         # rest of the layout work: key names, conv axes, heads it does not run.
         weights = base_sanitize(
@@ -561,7 +569,9 @@ def load_streaming_model(
 
     model_dir = index.model_dir
     # MLX-LM resolves the model class itself, so its module layout can change.
-    model_class, _ = _get_classes(index.config)
+    # A vision-language checkpoint: MLX-LM builds its language model.
+    language_config = index.language_config or {}
+    model_class, _ = _get_classes({**index.config, **language_config})
     summary = index.expert_summary
     expert_mode = select_expert_mode(
         expert_mode if index.moe_layers else "resident", index.source_bytes
@@ -598,6 +608,7 @@ def load_streaming_model(
                     lazy=True,
                     trust_remote_code=trust_remote_code,
                     model_config={
+                        **language_config,
                         "num_hidden_layers": index.num_layers,
                         # This adapter builds every quantized module itself.
                         # Without this, MLX-LM reads hf_quant_config.json and

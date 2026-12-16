@@ -91,6 +91,54 @@ def run(device) -> None:
 
         index = ModelOptIndex(path)
         assert index.expert_formats == {0: {"up_proj": "nvfp4", "down_proj": "nvfp4"}}
+
+        # The same language model inside a vision-language checkpoint
+        # (Nemotron 3.5 Super VL): the index drops the prefix and the vision
+        # tensors.
+        omni_path = Path(tmp) / "omni"
+        omni_path.mkdir()
+        (omni_path / "config.json").write_text(
+            json.dumps(
+                {
+                    "model_type": "nemotron_h_omni",
+                    "llm_config": {
+                        **json.loads((path / "config.json").read_text()),
+                        "time_step_limit": [0.0, {"__float__": "Infinity"}],
+                    },
+                }
+            )
+        )
+        (omni_path / "hf_quant_config.json").write_text(
+            json.dumps(
+                {
+                    "quantization": {
+                        "quant_algo": "MIXED_PRECISION",
+                        "quantized_layers": {
+                            "language_model.backbone.layers.0.mixer.experts": {
+                                "quant_algo": "W4A16_NVFP4"
+                            }
+                        },
+                    }
+                }
+            )
+        )
+        mx.save_safetensors(
+            str(omni_path / "model-00001-of-00001.safetensors"),
+            {
+                **{f"language_model.{key}": value for key, value in source.items()},
+                "vision_model.weight": mx.zeros((2, 2)),
+            },
+        )
+        omni_index = ModelOptIndex(omni_path)
+        assert omni_index.tensors.keys() == index.tensors.keys()
+        assert (omni_index.moe_layers, omni_index.num_experts, omni_index.top_k) == (
+            index.moe_layers, index.num_experts, index.top_k
+        )
+        assert omni_index.expert_formats == {
+            0: {"up_proj": "nvfp4_w4a16", "down_proj": "nvfp4_w4a16"}
+        }
+        assert omni_index.language_config["model_type"] == "nemotron_h"
+        assert omni_index.language_config["time_step_limit"] == [0.0, float("inf")]
         reader = ExpertReader(index)
         try:
             stats_pool = ExpertPool(
