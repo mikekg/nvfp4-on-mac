@@ -27,6 +27,8 @@ MLX_LM_REF ?=
 EXPERT_BUDGET_GIB := 8
 RERUN_COMPILED ?= 2
 RERUN_INTERPRETED ?= 2
+# GSM8K_LIMIT=<n> scores the first n of the 1,319 GSM8K test questions.
+GSM8K_LIMIT ?=
 
 PROMPT_TEST  := What is the capital of Austria?
 PROMPT_ESSAY := Write a 500-word essay about the beauty of Austria and its capital city.
@@ -37,7 +39,7 @@ READY := install patch $(MODEL_DIR)/config.json
 
 .PHONY: download model install patch unit-test test test-compile \
 	test-compile-model run run-compile run-compile-model all metal-bench \
-	cpu-bench clean
+	cpu-bench gsm8k clean
 
 # `download` is the real fetch step; `model` is an alias so `make model`
 # and `make download` both do the same thing.
@@ -78,6 +80,17 @@ unit-test: install patch
 	$(PY) tests/test_cli.py
 	$(PY) tests/test_resident.py
 	$(PY) tests/test_compile_model.py
+
+# Five-shot GSM8K accuracy with lm-eval, one question at a time, thinking off.
+# Writes eval-results/gsm8k-<checkpoint>.json and the per-question samples.
+gsm8k: $(READY)
+	$(PIP) install -q -e ".[eval]"
+	$(PY) tests/test_evaluate.py
+	$(VENV)/bin/nvfp4-eval --model $(MODEL_DIR) \
+		--expert-budget-gib $(EXPERT_BUDGET_GIB) \
+		$(if $(GSM8K_LIMIT),--limit $(GSM8K_LIMIT)) \
+		$(if $(ROUND_ACTIVATIONS),--round-activations) \
+		$(if $(NO_FP8_KERNELS),--no-fp8-kernels)
 
 test: $(READY)
 	$(RUN) --model $(MODEL_DIR) --expert-budget-gib $(EXPERT_BUDGET_GIB) \

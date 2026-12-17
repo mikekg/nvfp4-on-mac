@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 .venv/
 models/
+eval-results/
 mlx-lm/
 *.egg-info/
 __pycache__/

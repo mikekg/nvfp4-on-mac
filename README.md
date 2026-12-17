@@ -155,6 +155,29 @@ make test-compile-model MODEL_DIR=~/models/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4
 Prefill stays interpreted. See [DESIGN.md](DESIGN.md#prefill-and-compilation)
 for how the attention cache is made compilable.
 
+## GSM8K accuracy
+
+```sh
+make gsm8k MODEL_DIR=~/models/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4
+make gsm8k MODEL_DIR=<checkpoint> GSM8K_LIMIT=20   # the first 20 questions
+```
+
+`make gsm8k` scores the checkpoint on the 1,319 GSM8K test questions with
+[lm-eval](https://github.com/EleutherAI/lm-evaluation-harness), which it
+installs into the venv. The model is loaded once in this process through the
+adapter, and lm-eval drives it through MLX-LM's lm-eval model class. The task
+is the five-shot definition from
+[InferenceX](https://github.com/SemiAnalysisAI/InferenceX)
+(`nvfp4_stream/tasks/gsm8k.yaml`): greedy decoding, up to 512 generated tokens,
+the answer on the last line as `#### <number>`. Thinking is off. Questions run
+one at a time. `ROUND_ACTIVATIONS=1` and `NO_FP8_KERNELS=1` apply as in the
+other targets.
+
+It prints strict and flexible exact match and writes
+`eval-results/gsm8k-<checkpoint>.json` and
+`eval-results/gsm8k-<checkpoint>-samples.json`, which holds every prompt and
+answer. The first run downloads the GSM8K dataset from Hugging Face.
+
 ## Tests
 
 No checkpoint or download is needed:
@@ -228,6 +251,7 @@ Options:
 | `make run-compile-model` | Runs the essay with `--compile-model` `RERUN_COMPILED` times and writes the metrics to `compile-model-runs.json` |
 | `make metal-bench` | Times a 500-token essay on Metal |
 | `make cpu-bench` | Times the short capital-of-Austria prompt CPU-only |
+| `make gsm8k` | Scores the checkpoint on five-shot GSM8K with lm-eval; `GSM8K_LIMIT=<n>` scores the first n questions |
 | `make all` | Runs `test`, `metal-bench` and `cpu-bench` |
 | `make clean` | Removes the venv |
 
