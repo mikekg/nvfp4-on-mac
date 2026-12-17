@@ -1,7 +1,7 @@
 # Copyright (c) 2026 the nvfp4-stream authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Compile the whole one-token decode step of a resident Nemotron-H model.
+"""Compile the whole one-token decode step of a model whose experts are all in memory.
 
 MLX-LM's attention ``KVCache`` keeps its write position in a Python integer,
 which a compiled function advances only while it is traced. ``StaticKVCache``
@@ -29,6 +29,7 @@ def _static_kv_cache_class():
 
         @property
         def offset(self):
+            """The write position: an array while the compiled step is traced."""
             # While the compiled step is traced the position is an array. A
             # model that reads it there (rotary positions) then follows it
             # from token to token instead of keeping the value it was traced
@@ -117,6 +118,7 @@ def enable_model_compile(model, capacity: int) -> None:
         """The model's class with its one-token decode calls compiled."""
 
         def make_cache(self):
+            """Make the model's cache with a StaticKVCache for each KVCache."""
             # A model without make_cache gets MLX-LM's default: a KVCache per layer.
             entries = (
                 super().make_cache()
@@ -146,6 +148,7 @@ def enable_model_compile(model, capacity: int) -> None:
                 ]
 
                 def step(tokens):
+                    """Run the eager call with the caches marked as traced."""
                     # This body runs only while mx.compile traces it.
                     for entry in statics:
                         entry.tracing = True

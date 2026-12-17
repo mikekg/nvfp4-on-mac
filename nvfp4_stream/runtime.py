@@ -483,6 +483,7 @@ def _static_q8_module(out_dims: int, in_dims: int):
             self.biases = mx.zeros((out_dims, in_dims // 32), dtype=mx.float32)
 
         def __call__(self, x):
+            """Multiply by the packed Q8_0 weight."""
             return mx.quantized_matmul(
                 x,
                 self.weight,
@@ -509,7 +510,7 @@ def _resident_sanitizer(
     from mlx.utils import tree_flatten, tree_unflatten
 
     def sanitize(model, weights):
-        """Adapt lazy in-memory weights and modules to the runtime layout."""
+        """Install the adapter's quantized modules and return the weights in their layout."""
         # FP8 tensors expanded to BF16 although FP8 kernels are on: (name, weights).
         index.fp8_dequantized = []
         if index.prefix:
@@ -679,6 +680,7 @@ def _bolt_block(block, bolt):
             )
 
         def __call__(self, x, mask=None, cache=None):
+            """Run a one-token step on the fused kernel, every other call on MLX-LM's block."""
             if x.shape[:2] == (1, 1) and mask is None:
                 if self.block_type == "E":
                     return self._moe(x)
@@ -714,6 +716,7 @@ def _bolt_layout(index: ModelOptIndex, bolt):
     from mlx_lm.models.nemotron_h.layers import NemotronHMoE
 
     def q8(weights, prefix, parent, name):
+        """Replace a Q8_0 linear with StaticQ8Linear and lay its tensors out for it."""
         # A Q8_0 block is 34 bytes: an fp16 d, then 32 signed bytes.
         blocks = weights.pop(f"{prefix}.weight")
         out_dims, groups, _ = blocks.shape
@@ -726,11 +729,13 @@ def _bolt_layout(index: ModelOptIndex, bolt):
         weights[f"{prefix}.biases"] = -128 * d
 
     def iq2(weights, prefix, blocks):
+        """Turn IQ2_XXS blocks into the weight and scales the imported layers take."""
         weights[f"{prefix}.weight"], weights[f"{prefix}.scales"] = (
             bolt.iq2xxs_planes(blocks)
         )
 
     def layout(model, weights):
+        """Put Bolt's layers in the model and return the weights under their names."""
         # NVIDIA's checkpoint wraps the language model in a vision-language
         # model. The vision tensors stay on disk.
         weights = {
@@ -818,7 +823,8 @@ def load_streaming_model(
     Returns the model, the tokenizer, one expert pool per MoE layer and the
     expert reader. In resident mode every expert is loaded and the reader is
     closed. In stream mode the pools load experts as the router selects them,
-    and the caller closes the reader.
+    and the caller closes the reader. ``model_file`` is the model file
+    Nemotron 3.5 Bolt is imported from; other checkpoints take none.
     """
     import mlx.core as mx
     from mlx_lm import load

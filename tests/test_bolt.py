@@ -66,6 +66,7 @@ def bf16(values):
 
 
 def e4m3(code):
+    """Decode E4M3 bytes to float32."""
     exponent, mantissa = (code >> 3) & 15, (code & 7).astype(np.float32)
     value = np.where(
         exponent == 0, mantissa / 8 * 2.0**-6, (1 + mantissa / 8) * 2.0 ** (exponent - 7.0)
@@ -84,11 +85,13 @@ class Checkpoint:
         self.dense = {}
 
     def floats(self, name, values, dtype=None):
+        """Add a float tensor, rounded to BF16, to the checkpoint and the reference."""
         values = bf16(values)
         self.source[f"language_model.{name}"] = mx.array(values).astype(dtype or self.dtype)
         self.dense[name] = mx.array(values)
 
     def normal(self, name, shape, scale=1.0):
+        """Add a float tensor of normal values."""
         self.floats(name, self.rng.normal(size=shape) * scale)
 
     def iq2(self, out_dims, in_dims):
@@ -131,6 +134,7 @@ class Checkpoint:
         self.dense[f"{name}.weight"] = mx.array(dense * scale_2)
 
     def build(self):
+        """Generate every tensor of the small model."""
         inner = HEADS * HEAD_DIM
         conv = inner + 2 * GROUPS * STATE
         self.normal("backbone.embeddings.weight", (VOCAB, H))
@@ -199,6 +203,7 @@ class Checkpoint:
         self.source["vision_model.cls_token"] = mx.zeros((8,))
 
     def write(self, path):
+        """Write the checkpoint directory: configs, one shard and a tokenizer."""
         (path / "config.json").write_text(
             json.dumps({"model_type": "nemotron_h_omni", "llm_config": LANGUAGE,
                         "eos_token_id": 2, "quantization_config": {"quant_algo": "Q8_0"}})
@@ -234,11 +239,13 @@ def reference(index, dense):
 
 
 def error(got, want):
+    """Return the largest absolute difference relative to the largest reference value."""
     got, want = got.astype(mx.float32), want.astype(mx.float32)
     return (mx.abs(got - want).max() / mx.abs(want).max()).item()
 
 
 def run(model_file):
+    """Compare the loaded model with the dense reference in float32 and BF16."""
     bolt = import_model_file(model_file)
     tokens = mx.array([[(7 * i + 3) % VOCAB for i in range(44)]])
     # Float32 separates a layout error from rounding; BF16 is the checkpoint's type.
