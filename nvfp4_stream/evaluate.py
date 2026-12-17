@@ -20,7 +20,7 @@ from mlx_lm.sample_utils import make_sampler
 from tqdm import tqdm
 
 from .index import ModelOptIndex
-from .runtime import select_expert_mode, streaming_model
+from .runtime import expert_plan, streaming_model
 
 TASKS = Path(__file__).parent / "tasks"
 
@@ -112,11 +112,15 @@ def main(argv=None) -> None:
     model_dir = Path(args.model)
     try:
         index = ModelOptIndex(model_dir)
+        # ponytail: 512 keeps the longest GSM8K prompt (about 1,700 tokens)
+        # within memory next to a 23 GB model; raise it with --prefill-chunk.
+        plan = expert_plan(
+            index, args.expert_mode, args.expert_budget_gib, resident_chunk=512
+        )
     except (FileNotFoundError, KeyError, ValueError) as error:
         raise SystemExit(str(error)) from error
-    expert_mode = select_expert_mode(
-        args.expert_mode if index.moe_layers else "resident", index.source_bytes
-    )
+    expert_mode = plan.mode
+    prefill_chunk = args.prefill_chunk or plan.prefill_chunk
     mx.set_default_device(mx.gpu)
     mx.set_cache_limit(int(args.mlx_cache_gib * (1 << 30)))
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -127,15 +131,7 @@ def main(argv=None) -> None:
         expert_mode=expert_mode,
         round_activations=args.round_activations,
         fp8_kernels=args.fp8_kernels,
-    ) as (model, tokenizer, pools, _):
-        # A streamed model's prompt chunk must select no more experts than
-        # one layer's cache holds.
-        slots = min((pool.slots for pool in pools.values()), default=0)
-        # ponytail: 512 keeps the longest GSM8K prompt (about 1,700 tokens)
-        # within memory next to a 23 GB model; raise it with --prefill-chunk.
-        prefill_chunk = args.prefill_chunk or (
-            512 if expert_mode == "resident" else max(1, slots // index.top_k)
-        )
+    ) as (model, tokenizer, _, _):
         lm = AdapterLM(model, tokenizer, args.max_tokens, prefill_chunk)
         AdapterLM.apply_chat_template = chat_template_fn(**args.chat_template_args)
         results = lm_eval.simple_evaluate(
