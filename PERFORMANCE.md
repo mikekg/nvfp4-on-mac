@@ -3,10 +3,6 @@
 | Setup |  |
 |---|---|
 | Machine | Apple M3 Pro, 38.65 GB (36 GiB) unified memory |
-| OS | macOS 26.7.1 |
-| MLX | 0.32.5 |
-| mlx-lm | `3c5fda5` |
-| nvfp4-stream | `00b6887` (Nemotron 3 Nano 30B, Nemotron 3 Super 120B), `b9050c1` (Nemotron 3.5 Super VL 120B), `f306807` (Nemotron 3 Nano 4B (FP8), Nemotron 3.5 Lightning 30B) |
 | Backend | Metal |
 | Prompt | `Write a 500-word essay about the beauty of Austria and its capital city.` (34 prompt tokens) |
 | Generated tokens | 500 |
@@ -204,9 +200,8 @@ compiled mode needs all experts in memory, so this model has two modes.
 
 The language model has the same parameter count as Nemotron 3 Super 120B
 (120.67 B, of which 112.74 B in routed experts) in 71.53 GB against 74.41 GB.
-The Nemotron 3 Super figures above were measured at `00b6887`, which expanded
-FP8 weights to BF16 when loading; this model was measured at `b9050c1`, which
-runs FP8 weights packed.
+The Nemotron 3 Super 120B figures above are with FP8 weights expanded to BF16
+(`NO_FP8_KERNELS=1`).
 
 | Model |  |
 |---|---|
@@ -287,7 +282,8 @@ tokens and 500 generated tokens.
 ## The models side by side
 
 Eager mode. Parameters and bytes are those of the model the adapter runs.
-Nemotron 3 Super 120B was measured at `00b6887`, before FP8 weights ran packed.
+The Nemotron 3 Super 120B figures are with FP8 weights expanded to BF16
+(`NO_FP8_KERNELS=1`).
 
 |  | Nemotron 3 Nano 4B (FP8) | Nemotron 3 Nano 30B | Nemotron 3.5 Lightning 30B | Nemotron 3.5 Super VL 120B | Nemotron 3 Super 120B |
 |---|---|---|---|---|---|
@@ -360,8 +356,8 @@ make run-compile       MODEL_DIR=<checkpoint> RERUN_COMPILED=3
 make run-compile-model MODEL_DIR=<checkpoint> RERUN_COMPILED=3
 
 # Nemotron 3 Super 120B: eager, expert compiled
-make run         MODEL_DIR=<Nemotron 3 Super 120B checkpoint> RERUN_INTERPRETED=3
-make run-compile MODEL_DIR=<Nemotron 3 Super 120B checkpoint> RERUN_COMPILED=3
+make run         MODEL_DIR=<Nemotron 3 Super 120B checkpoint> RERUN_INTERPRETED=3 NO_FP8_KERNELS=1
+make run-compile MODEL_DIR=<Nemotron 3 Super 120B checkpoint> RERUN_COMPILED=3 NO_FP8_KERNELS=1
 
 # Nemotron 3.5 Super VL 120B: eager, expert compiled
 make run         MODEL_DIR=<Nemotron 3.5 Super VL 120B checkpoint> RERUN_INTERPRETED=3

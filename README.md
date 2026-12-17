@@ -35,10 +35,9 @@ statistics.
 
 ## Prerequisites
 
-- An Apple Silicon Mac (tested on an M3 Pro with 36 GB, macOS 26.7.1)
+- An Apple Silicon Mac
 - Xcode Command Line Tools, for `git` and `make`: `xcode-select --install`
-- Python 3.11 or later (tested with 3.14). The Command Line Tools' `python3`
-  is 3.9; `brew install python` installs a current one.
+- Python 3.11 or later: `brew install python`
 - Disk for the checkpoint: 5 GB for Nemotron 3 Nano 4B (FP8), 19 GB for
   Nemotron 3 Nano 30B, 74 GB for Nemotron 3 Super 120B
 - Memory: 5.7 GB to 24.9 GB at peak, by model; see
@@ -65,7 +64,7 @@ A dense Llama checkpoint:
 MODEL_ID=nvidia/Llama-3.1-8B-Instruct-NVFP4 make all
 ```
 
-On the tested 36 GB M3 Pro, Nemotron 3 Nano 30B runs with all experts in
+On a 36 GB M3 Pro, Nemotron 3 Nano 30B runs with all experts in
 memory, peaks at 20.07 GB and generates 39.66 tokens/second.
 
 `make all` installs MLX, mlx-lm and the adapter, applies the mlx-lm
@@ -78,17 +77,6 @@ A checkpoint that is already on disk runs in place, with no download:
 ```sh
 make test MODEL_DIR=~/models/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4
 ```
-
-### mlx-lm version
-
-`make install` clones mlx-lm `main`. `MLX_LM_REF` selects a commit, tag or
-branch for a fresh clone:
-
-```sh
-make install MLX_LM_REF=3c5fda5
-```
-
-The measurements used mlx-lm `3c5fda5` and MLX 0.32.5.
 
 To run the benchmarks on their own:
 
