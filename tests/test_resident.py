@@ -22,6 +22,7 @@ from nvfp4_stream.runtime import (
     _static_fp8_module,
     _static_nvfp4_module,
     aggregate_stats,
+    expert_plan,
 )
 
 
@@ -91,6 +92,18 @@ def run(device) -> None:
 
         index = ModelOptIndex(path)
         assert index.expert_formats == {0: {"up_proj": "nvfp4", "down_proj": "nvfp4"}}
+
+        # One plan gives the mode, the cache slots and the default prompt chunk.
+        assert expert_plan(index, "resident") == ("resident", experts, 2048)
+        assert expert_plan(index, "resident", resident_chunk=512).prefill_chunk == 512
+        slot_gib = index.expert_summary["bytes_per_slot_set"] / (1 << 30)
+        assert expert_plan(index, "stream", 3.5 * slot_gib) == ("stream", 3, 1)
+        assert expert_plan(index, "stream", 99.0) == ("stream", experts, experts // top_k)
+        try:
+            expert_plan(index, "stream", 1.5 * slot_gib)
+            raise AssertionError("a budget under top-k slots must be refused")
+        except ValueError as error:
+            assert "top-k needs 2" in str(error)
 
         # The same language model inside a vision-language checkpoint
         # (Nemotron 3.5 Super VL): the index drops the prefix and the vision

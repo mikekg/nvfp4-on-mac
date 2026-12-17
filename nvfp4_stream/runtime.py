@@ -9,6 +9,7 @@ import contextlib
 import os
 import threading
 from collections import OrderedDict
+from typing import NamedTuple
 
 import numpy as np
 
@@ -32,6 +33,43 @@ def select_expert_mode(
         memory_bytes = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
     resident_cap = memory_bytes * 3 // 4 - _RESIDENT_RESERVE_BYTES
     return "resident" if source_bytes <= resident_cap else "stream"
+
+
+class ExpertPlan(NamedTuple):
+    """How a checkpoint's routed experts are held, and the prompt chunk that fits."""
+    mode: str
+    slots: int
+    prefill_chunk: int
+
+
+def expert_plan(
+    index: ModelOptIndex,
+    expert_mode: str = "auto",
+    expert_budget_gib: float = 8.0,
+    resident_chunk: int = 2048,
+) -> ExpertPlan:
+    """Resolve the expert mode, the cache slots per MoE layer and the prompt chunk.
+
+    ``resident_chunk`` is the default prompt chunk of a model that is whole in
+    memory. A streamed model's chunk selects no more experts than one layer's
+    cache holds.
+    """
+    mode = select_expert_mode(
+        expert_mode if index.moe_layers else "resident", index.source_bytes
+    )
+    if mode == "resident":
+        return ExpertPlan(mode, index.num_experts, resident_chunk)
+    bytes_per_slot_set = index.expert_summary["bytes_per_slot_set"]
+    slots = min(
+        index.num_experts, int(expert_budget_gib * (1 << 30)) // bytes_per_slot_set
+    )
+    if slots < index.top_k:
+        minimum = index.top_k * bytes_per_slot_set / (1 << 30)
+        raise ValueError(
+            f"expert budget gives {slots} slots/layer; top-k needs {index.top_k}. "
+            f"Use at least {minimum:.2f} GiB"
+        )
+    return ExpertPlan(mode, slots, max(1, slots // index.top_k))
 
 
 class ExpertPool:
@@ -255,10 +293,9 @@ def _nvfp4_qmm(value, tensors, input_global_scale, indices):
     return value
 
 
-def routed_mlp(model, layer: int):
+def routed_mlp(index: ModelOptIndex, model, layer: int):
     """Locate one model layer's routed MLP."""
-    block = model.layers[layer]
-    return block.mlp if model.model_type == "qwen3_5_moe" else block.mixer
+    return getattr(model.layers[layer], index.family.routed_mlp)
 
 
 def _expert_module(pool: ExpertPool, round_activations: bool = False):
@@ -428,7 +465,7 @@ def _resident_sanitizer(
             {key: value for key, value in weights.items() if ".experts." not in key},
         )
         for layer, pool in pools.items():
-            routed_mlp(model, layer).switch_mlp = _expert_module(
+            routed_mlp(index, model, layer).switch_mlp = _expert_module(
                 pool, round_activations
             )
 
@@ -446,13 +483,9 @@ def _resident_sanitizer(
             weight_key = f"{static_prefix}.weight"
             scale_key = f"{static_prefix}.weight_scale"
             input_key = f"{static_prefix}.input_scale"
-            source_prefix = static_prefix
-            if index.model_type == "qwen3_5_moe":
-                source_prefix = source_prefix.replace(
-                    "language_model.model", "model.language_model", 1
-                ).removeprefix("language_model.")
             rounding = round_activations and (
-                index.nvfp4_format(source_prefix) == "nvfp4"
+                index.nvfp4_format(index.family.metadata_key(static_prefix))
+                == "nvfp4"
             )
             weight = weights.pop(weight_key).view(mx.uint32)
             scales = weights.pop(scale_key).view(mx.uint8)
@@ -566,22 +599,7 @@ def load_streaming_model(
     # A vision-language checkpoint: MLX-LM builds its language model.
     language_config = index.language_config or {}
     model_class, _ = _get_classes({**index.config, **language_config})
-    summary = index.expert_summary
-    expert_mode = select_expert_mode(
-        expert_mode if index.moe_layers else "resident", index.source_bytes
-    )
-    budget = int(expert_budget_gib * (1 << 30))
-    slots = (
-        index.num_experts
-        if expert_mode == "resident"
-        else min(index.num_experts, budget // summary["bytes_per_slot_set"])
-    )
-    if expert_mode == "stream" and slots < index.top_k:
-        minimum = index.top_k * summary["bytes_per_slot_set"] / (1 << 30)
-        raise ValueError(
-            f"expert budget gives {slots} slots/layer; top-k needs {index.top_k}. "
-            f"Use at least {minimum:.2f} GiB"
-        )
+    expert_mode, slots, _ = expert_plan(index, expert_mode, expert_budget_gib)
 
     reader = ExpertReader(index, workers=workers)
     try:

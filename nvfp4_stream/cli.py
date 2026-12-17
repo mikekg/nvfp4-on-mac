@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from .index import ModelOptIndex
-from .runtime import routed_mlp, select_expert_mode
+from .runtime import expert_plan, routed_mlp
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -85,13 +85,12 @@ def main(argv=None) -> None:
     try:
         index = ModelOptIndex(model_dir)
         summary = index.expert_summary
+        plan = expert_plan(index, args.expert_mode, args.expert_budget_gib)
     except (FileNotFoundError, KeyError, ValueError) as error:
         raise SystemExit(str(error)) from error
-    expert_mode = select_expert_mode(
-        args.expert_mode if index.moe_layers else "resident", index.source_bytes
-    )
+    expert_mode = plan.mode
     if args.compile_model and (
-        index.model_type != "nemotron_h" or expert_mode != "resident"
+        not index.family.compile_model or expert_mode != "resident"
     ):
         raise SystemExit(
             "--compile-model needs a Nemotron-H checkpoint in resident expert mode"
@@ -112,21 +111,8 @@ def main(argv=None) -> None:
     summary["expert_stats"] = args.expert_stats
     summary["source_gib"] = round(index.source_bytes / (1 << 30), 3)
     summary["routed_gib"] = round(summary["routed_bytes"] / (1 << 30), 3)
-    summary["slots_per_layer"] = (
-        index.num_experts
-        if expert_mode == "resident"
-        else min(
-            index.num_experts,
-            int(args.expert_budget_gib * (1 << 30))
-            // summary["bytes_per_slot_set"],
-        )
-    )
-    if args.prefill_chunk is not None:
-        prefill_chunk = args.prefill_chunk
-    elif expert_mode == "resident":
-        prefill_chunk = 2048
-    else:
-        prefill_chunk = max(1, summary["slots_per_layer"] // index.top_k)
+    summary["slots_per_layer"] = plan.slots
+    prefill_chunk = args.prefill_chunk or plan.prefill_chunk
     summary["prefill_chunk"] = prefill_chunk
     print(json.dumps(summary, indent=2))
     if args.check_only:
@@ -154,7 +140,7 @@ def main(argv=None) -> None:
         load_seconds = time.perf_counter() - started
         if compile_experts:
             for layer, pool in pools.items():
-                expert = routed_mlp(model, layer).switch_mlp
+                expert = routed_mlp(index, model, layer).switch_mlp
                 expert._forward = mx.compile(
                     expert._forward, inputs=pool.tensors
                 )

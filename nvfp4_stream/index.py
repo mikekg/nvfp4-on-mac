@@ -10,9 +10,10 @@ import json
 import os
 import re
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import prod
 from pathlib import Path
+from typing import Callable
 
 
 DTYPE_SIZE = {
@@ -60,6 +61,100 @@ def _language_config(language: dict) -> dict:
     return language
 
 
+def _dense_layers(config: dict) -> tuple[int, tuple[int, ...]]:
+    """Count the layers of a model without routed experts."""
+    return int(config["num_hidden_layers"]), ()
+
+
+def _pattern_layers(config: dict) -> tuple[int, tuple[int, ...]]:
+    """Read Nemotron-H's layer pattern; its MoE layers hold the routed experts."""
+    pattern = config.get("hybrid_override_pattern") or config.get("layers_block_type")
+    if not pattern:
+        raise ValueError("config has no layer pattern")
+    return len(pattern), tuple(
+        i for i, kind in enumerate(pattern) if kind in ("E", "moe")
+    )
+
+
+def _all_moe_layers(config: dict) -> tuple[int, tuple[int, ...]]:
+    """Count the layers of a model with routed experts in every layer."""
+    if config.get("mlp_only_layers") or config.get("decoder_sparse_step", 1) != 1:
+        raise ValueError("Qwen support requires routed experts in every layer")
+    layers = int(config["num_hidden_layers"])
+    return layers, tuple(range(layers))
+
+
+def _qwen_metadata_key(prefix: str) -> str:
+    """Name a Qwen tensor of MLX-LM's layout as the checkpoint's metadata does."""
+    return prefix.replace(
+        "language_model.model", "model.language_model", 1
+    ).removeprefix("language_model.")
+
+
+@dataclass(frozen=True)
+class Family:
+    """What differs between the model families the adapter runs.
+
+    The rest of the adapter reads these fields and never asks for a model type.
+    """
+    # Returns the layer count and the layers that hold routed experts.
+    layers: Callable[[dict], tuple[int, tuple[int, ...]]]
+    # The key in config.json that holds the language model's config; "" is
+    # config.json itself.
+    config_key: str = ""
+    # The checkpoint prefix of the language model's tensors. The index drops
+    # the prefix and every tensor outside it.
+    prefix: str = ""
+    # MLX-LM builds the language model alone, from its config as nemotron_h.
+    language_model: bool = False
+    # A checkpoint may name no quantization algorithm.
+    unquantized: bool = False
+    projections: tuple[str, ...] = ("up_proj", "down_proj")
+    # The config key that holds the number of routed experts in a layer.
+    experts_key: str = "n_routed_experts"
+    # The checkpoint prefix of one routed expert projection.
+    expert_key: str = "backbone.layers.{layer}.mixer.experts.{expert}.{projection}"
+    # The attribute of an MLX-LM layer that holds its routed MLP.
+    routed_mlp: str = "mixer"
+    # Maps a tensor prefix of MLX-LM's layout to its quantization metadata key;
+    # str leaves it as it is.
+    metadata_key: Callable[[str], str] = str
+    # The quantization metadata must name every NVFP4 layer.
+    metadata_required: bool = False
+    # --compile-model can compile the one-token decode step.
+    compile_model: bool = False
+
+
+_DENSE = Family(layers=_dense_layers, unquantized=True)
+_NEMOTRON_H = Family(layers=_pattern_layers, compile_model=True)
+# A vision-language checkpoint (Nemotron 3.5 Super VL) holds a Nemotron-H
+# language model. The adapter runs the language model.
+_NEMOTRON_H_OMNI = replace(
+    _NEMOTRON_H,
+    config_key="llm_config",
+    prefix="language_model.",
+    language_model=True,
+    compile_model=False,
+)
+FAMILIES = {
+    "llama": _DENSE,
+    "qwen2": _DENSE,
+    "nemotron_h": _NEMOTRON_H,
+    "nemotron_h_omni": _NEMOTRON_H_OMNI,
+    "nemotron_h_nano_omni": _NEMOTRON_H_OMNI,
+    "qwen3_5_moe": Family(
+        layers=_all_moe_layers,
+        config_key="text_config",
+        projections=("gate_proj", "up_proj", "down_proj"),
+        experts_key="num_experts",
+        expert_key="model.language_model.layers.{layer}.mlp.experts.{expert}.{projection}",
+        routed_mlp="mlp",
+        metadata_key=_qwen_metadata_key,
+        metadata_required=True,
+    ),
+}
+
+
 class ModelOptIndex:
     """Index byte ranges and routed-expert metadata without reading payloads."""
 
@@ -70,17 +165,10 @@ class ModelOptIndex:
             raise FileNotFoundError(f"missing {config_path}")
         self.config = json.loads(config_path.read_text())
         self.model_type = self.config.get("model_type")
-        # A vision-language checkpoint (Nemotron 3.5 Super VL) holds a
-        # Nemotron-H language model under this prefix. The adapter runs the
-        # language model: the index drops the prefix and every tensor outside
-        # it.
-        omni = self.model_type in {"nemotron_h_omni", "nemotron_h_nano_omni"}
-        self.prefix = "language_model." if omni else ""
-        self.language_config = None
-        if not omni and self.model_type not in {
-            "llama", "qwen2", "nemotron_h", "qwen3_5_moe"
-        }:
+        if self.model_type not in FAMILIES:
             raise ValueError(f"unsupported model type: {self.model_type}")
+        family = self.family = FAMILIES[self.model_type]
+        self.prefix = family.prefix
         hf_quant_path = self.model_dir / "hf_quant_config.json"
         hf_quant = (
             json.loads(hf_quant_path.read_text()) if hf_quant_path.is_file() else {}
@@ -97,7 +185,7 @@ class ModelOptIndex:
             or ""
         ).upper()
         if self.quant_algo not in {"NVFP4", "MIXED_PRECISION", "FP8"} and not (
-            self.model_type in {"llama", "qwen2"} and not self.quant_algo
+            family.unquantized and not self.quant_algo
         ):
             raise ValueError(
                 f"unsupported quantization algorithm: {self.quant_algo or 'none'}"
@@ -129,36 +217,13 @@ class ModelOptIndex:
             self._read_header(filename)
         self.source_bytes = sum(tensor.nbytes for tensor in self.tensors.values())
 
-        self.projections = ("up_proj", "down_proj")
-        config = self.config
-        if self.model_type == "qwen3_5_moe":
-            config = self.config["text_config"]
-            self.projections = ("gate_proj", "up_proj", "down_proj")
-            self.num_layers = int(config["num_hidden_layers"])
-            if config.get("mlp_only_layers") or config.get("decoder_sparse_step", 1) != 1:
-                raise ValueError("Qwen support requires routed experts in every layer")
-            self.moe_layers = tuple(range(self.num_layers))
-        elif self.model_type in {"llama", "qwen2"}:
-            self.num_layers = int(self.config["num_hidden_layers"])
-            self.moe_layers = ()
-        else:
-            if omni:
-                config = self.language_config = _language_config(
-                    self.config["llm_config"]
-                )
-            pattern = config.get("hybrid_override_pattern") or config.get(
-                "layers_block_type"
-            )
-            if not pattern:
-                raise ValueError("config has no layer pattern")
-            self.num_layers = len(pattern)
-            self.moe_layers = tuple(
-                i for i, kind in enumerate(pattern) if kind in ("E", "moe")
-            )
-        self.num_experts = (
-            int(config["num_experts" if self.model_type == "qwen3_5_moe" else "n_routed_experts"])
-            if self.moe_layers else 0
-        )
+        config = self.config[family.config_key] if family.config_key else self.config
+        self.language_config = None
+        if family.language_model:
+            config = self.language_config = _language_config(config)
+        self.projections = family.projections
+        self.num_layers, self.moe_layers = family.layers(config)
+        self.num_experts = int(config[family.experts_key]) if self.moe_layers else 0
         self.top_k = int(config["num_experts_per_tok"]) if self.moe_layers else 0
         self.expert_formats: dict[int, dict[str, str]] = {}
         self.expert_summary = self._validate_experts()
@@ -191,9 +256,9 @@ class ModelOptIndex:
 
     def expert_prefix(self, layer: int, expert: int, projection: str) -> str:
         """Build the checkpoint prefix for one routed expert projection."""
-        if self.model_type == "qwen3_5_moe":
-            return f"model.language_model.layers.{layer}.mlp.experts.{expert}.{projection}"
-        return f"backbone.layers.{layer}.mixer.experts.{expert}.{projection}"
+        return self.family.expert_key.format(
+            layer=layer, expert=expert, projection=projection
+        )
 
     def nvfp4_format(self, prefix: str) -> str:
         """Resolve a projection's NVFP4 activation policy from checkpoint metadata."""
@@ -202,7 +267,7 @@ class ModelOptIndex:
         key = prefix
         if key not in self.quantized_layers and ".experts." in prefix:
             key = prefix.split(".experts.")[0] + ".experts"
-        if self.model_type == "qwen3_5_moe" and key not in self.quantized_layers:
+        if self.family.metadata_required and key not in self.quantized_layers:
             raise ValueError(f"{prefix}: missing NVFP4 quantization metadata")
         algo = self.quantized_layers.get(key, {}).get("quant_algo", "NVFP4")
         if algo not in {"NVFP4", "W4A16_NVFP4"}:
