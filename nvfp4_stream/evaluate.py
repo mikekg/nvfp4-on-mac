@@ -68,6 +68,8 @@ class AdapterLM(MLXLM):
             if self.tokenizer.has_thinking:
                 text = _lstrip(text, self.tokenizer.think_end)
             completions.append(text)
+            # Saved as it is produced: a run that stops resumes from here.
+            self.cache_hook.add_partial("generate_until", (context, options), text)
         self.seconds += time.perf_counter() - started
         return completions
 
@@ -86,6 +88,13 @@ def _parser() -> argparse.ArgumentParser:
         help='JSON arguments for the chat template (default: \'{"enable_thinking": false}\')',
     )
     parser.add_argument("--output-dir", type=Path, default=Path("eval-results"))
+    parser.add_argument(
+        "--prefill-chunk",
+        type=int,
+        help="prompt tokens processed at once (default: 512 with all experts "
+        "in memory, else what one layer's expert cache holds)",
+    )
+    parser.add_argument("--mlx-cache-gib", type=float, default=0.5)
     parser.add_argument("--expert-budget-gib", type=float, default=8.0)
     parser.add_argument(
         "--expert-mode", choices=("auto", "resident", "stream"), default="auto"
@@ -109,6 +118,9 @@ def main(argv=None) -> None:
         args.expert_mode if index.moe_layers else "resident", index.source_bytes
     )
     mx.set_default_device(mx.gpu)
+    mx.set_cache_limit(int(args.mlx_cache_gib * (1 << 30)))
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    stem = f"gsm8k-{model_dir.name}"
     with streaming_model(
         index,
         expert_budget_gib=args.expert_budget_gib,
@@ -119,8 +131,10 @@ def main(argv=None) -> None:
         # A streamed model's prompt chunk must select no more experts than
         # one layer's cache holds.
         slots = min((pool.slots for pool in pools.values()), default=0)
-        prefill_chunk = (
-            2048 if expert_mode == "resident" else max(1, slots // index.top_k)
+        # ponytail: 512 keeps the longest GSM8K prompt (about 1,700 tokens)
+        # within memory next to a 23 GB model; raise it with --prefill-chunk.
+        prefill_chunk = args.prefill_chunk or (
+            512 if expert_mode == "resident" else max(1, slots // index.top_k)
         )
         lm = AdapterLM(model, tokenizer, args.max_tokens, prefill_chunk)
         AdapterLM.apply_chat_template = chat_template_fn(**args.chat_template_args)
@@ -130,6 +144,8 @@ def main(argv=None) -> None:
             task_manager=TaskManager(include_path=str(TASKS), include_defaults=False),
             apply_chat_template=lm.use_chat_template,
             limit=args.limit,
+            # Answers already in this file are not generated again.
+            use_cache=str(args.output_dir / f"{stem}-answers"),
         )
     report = {
         "model": model_dir.name,
@@ -138,14 +154,13 @@ def main(argv=None) -> None:
         "fp8_kernels": args.fp8_kernels,
         "chat_template_args": args.chat_template_args,
         "max_tokens": args.max_tokens,
+        "prefill_chunk": prefill_chunk,
         "prompt_tokens": lm.prompt_tokens,
         "generated_tokens": lm.generated_tokens,
         "seconds": round(lm.seconds, 1),
         "results": results["results"]["gsm8k"],
     }
     print(json.dumps(report, indent=2))
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    stem = f"gsm8k-{model_dir.name}"
     (args.output_dir / f"{stem}.json").write_text(json.dumps(report, indent=2))
     (args.output_dir / f"{stem}-samples.json").write_text(
         json.dumps(results["samples"]["gsm8k"], indent=2, default=str)

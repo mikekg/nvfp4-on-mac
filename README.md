@@ -178,6 +178,12 @@ It prints strict and flexible exact match and writes
 `eval-results/gsm8k-<checkpoint>-samples.json`, which holds every prompt and
 answer. The first run downloads the GSM8K dataset from Hugging Face.
 
+Each answer is also saved as it is produced, in
+`eval-results/gsm8k-<checkpoint>-answers_rank0.db`. A run that stops is
+continued by running the same command again; the token counts and the time in
+the report then cover only the questions answered by that last command. Delete
+the file to score a checkpoint from the start.
+
 ## Tests
 
 No checkpoint or download is needed:
