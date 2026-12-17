@@ -259,7 +259,7 @@ Super 120B was measured at `00b6887`, before FP8 weights ran packed.
 | Expert weights read from disk per generated token | 0 GB | 1.09 GB | 1.30 GB |
 | Generation | 39.66 tok/sec | 2.42 tok/sec | 1.84 tok/sec |
 | Peak memory | 20.07 GB | 17.35 GB | 24.88 GB |
-| GSM8K, strict / flexible | 90.45% / 90.45% | not run | not run |
+| GSM8K, strict / flexible | 90.45% / 90.45% | n/a | n/a |
 
 Nano 30B holds every routed expert in memory and reads none from disk while
 it generates. The 63.42 GB of routed experts of Super VL 120B and Super 120B
