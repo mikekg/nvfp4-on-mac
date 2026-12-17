@@ -259,6 +259,7 @@ Super 120B was measured at `00b6887`, before FP8 weights ran packed.
 | Expert weights read from disk per generated token | 0 GB | 1.09 GB | 1.30 GB |
 | Generation | 39.66 tok/sec | 2.42 tok/sec | 1.84 tok/sec |
 | Peak memory | 20.07 GB | 17.35 GB | 24.88 GB |
+| GSM8K, strict / flexible | 90.45% / 90.45% | not run | not run |
 
 Nano 30B holds every routed expert in memory and reads none from disk while
 it generates. The 63.42 GB of routed experts of Super VL 120B and Super 120B
@@ -266,6 +267,11 @@ exceed the machine's 38.65 GB of memory. Their expert cache holds 69 of the
 512 experts of each layer, and a selected expert that is not in the cache is
 read from the checkpoint: 1.09 GB and 1.30 GB of expert weights per generated
 token.
+
+GSM8K is the five-shot test set of 1,319 questions, scored with `make gsm8k`:
+greedy decoding, thinking off, up to 512 generated tokens. Strict takes the
+number on the response's last `#### <number>` line; flexible takes the last
+number in the response.
 
 ## Reported performance on other hardware
 

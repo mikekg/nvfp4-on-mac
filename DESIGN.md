@@ -28,9 +28,10 @@ The index validates each layer's expert layout once and records its projection
 formats; loading and computation reuse that metadata.
 
 Each MoE layer receives an `ExpertPool`: a fixed number of memory slots used as
-that layer's expert cache. One slot holds one expert's NVFP4 `up_proj` and
-`down_proj` weights and scales. Pools are independent because expert 10 in one
-layer has different weights from expert 10 in another layer.
+that layer's expert cache. One slot holds one expert's NVFP4 projection
+weights and scales: `up_proj` and `down_proj`, and `gate_proj` for Qwen. Pools
+are independent because expert 10 in one layer has different weights from
+expert 10 in another layer.
 
 Inference then follows this path:
 
@@ -94,7 +95,7 @@ reading checkpoint data. Those checks can disrupt the inference hot path even
 when every requested expert is already cached.
 
 `auto` selects resident mode when the checkpoint source bytes fit within 75%
-of physical memory after a 4 GiB reserve; otherwise it selects streaming.
+of physical memory minus 4 GiB; otherwise it selects streaming.
 For checkpoints with routed experts, `--expert-mode resident` and
 `--expert-mode stream` override that choice.
 
@@ -260,7 +261,11 @@ and whose config is the checkpoint's `llm_config`. The index drops the prefix
 and every tensor outside it, so the loader, the expert cache and the disk
 reader see a `nemotron_h` checkpoint. The vision tower and projector stay on
 disk.
+
 Activation rounding is off by default; `--round-activations` enables it for
 modules whose metadata is `NVFP4`. Per-module `W4A16_NVFP4` metadata never
-rounds activations, with or without the flag, and weights stay packed. Qwen's attention,
-recurrent state, shared experts, and checkpoint sanitization use MLX-LM.
+rounds activations, with or without the flag, and weights stay packed. A
+`W4A16_NVFP4` layer may leave `input_scale` out, as the layers of Nemotron 3.5
+Lightning do; the metadata names each expert projection or a layer's experts
+as one entry. Qwen's attention, recurrent state, shared experts, and checkpoint
+sanitization use MLX-LM.

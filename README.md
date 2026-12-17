@@ -26,8 +26,10 @@ cache with SwiGLU and W4A16 computation; this adapter runs its text model.
 NVIDIA's Nemotron 3.5 Super VL NVFP4 checkpoint (`nemotron_h_omni`) is a
 vision-language model; this adapter runs its language model the same way as
 Super 120B, and the vision tower stays on disk.
+NVIDIA's Nemotron 3.5 Lightning 30B NVFP4 checkpoint (`nemotron_h`) runs the
+same way as Nano 30B; its NVFP4 layers are W4A16 and carry no activation scale.
 When the checkpoint fits in unified memory, all experts are loaded before
-generation; larger models use an SSD-backed expert cache (Super 120B has 59 GB
+generation; larger models use an SSD-backed expert cache (Super 120B has 63 GB
 of routed experts). No model file is rewritten, no weight is requantized. It
 runs on the MLX Metal kernel's per-expert NVFP4 `global_scale` support from
 [ml-explore/mlx#4458](https://github.com/ml-explore/mlx/pull/4458), included in
@@ -74,7 +76,7 @@ MODEL_ID=nvidia/Llama-3.1-8B-Instruct-NVFP4 make all
 
 Nano 30B is also `model_type: nemotron_h`, so the adapter reads its expert
 layout the same way it reads Super's. On the tested 36 GB M3 Pro it runs fully
-resident, using 20.07 GB peak memory and generating at 32.78 tokens/second.
+resident, using 20.07 GB peak memory and generating at 39.66 tokens/second.
 
 `make all` installs MLX, mlx-lm and the adapter, applies the mlx-lm
 final-lookahead patch, downloads the selected checkpoint if `MODEL_DIR` does
@@ -126,7 +128,7 @@ make test ROUND_ACTIVATIONS=1     # activations rounded to NVFP4
 
 Rounding only applies to modules whose checkpoint metadata is `NVFP4`.
 `W4A16_NVFP4` modules never round. Rounding adds a quantize and dequantize pass
-and gives no speedup on Metal. The run's stats JSON records `round_activations`.
+and gives no speedup on Metal. The run summary records `round_activations`.
 
 ## FP8 weights
 
@@ -171,7 +173,10 @@ is the five-shot definition from
 (`nvfp4_stream/tasks/gsm8k.yaml`): greedy decoding, up to 512 generated tokens,
 the answer on the last line as `#### <number>`. Thinking is off. Questions run
 one at a time. `ROUND_ACTIVATIONS=1` and `NO_FP8_KERNELS=1` apply as in the
-other targets.
+other targets. A model with all experts in memory takes the prompt 512 tokens
+at a time here, against 2,048 in `nvfp4-stream`; `nvfp4-eval --prefill-chunk`
+changes it. Scores are in
+[PERFORMANCE.md](PERFORMANCE.md#the-models-side-by-side).
 
 It prints strict and flexible exact match and writes
 `eval-results/gsm8k-<checkpoint>.json` and
@@ -194,7 +199,8 @@ make unit-test
 
 It runs `tests/test_cli.py`, `tests/test_resident.py`
 and `tests/test_compile_model.py` with the venv's Python. Each also runs on its
-own, for example `.venv/bin/python tests/test_resident.py`.
+own, for example `.venv/bin/python tests/test_resident.py`. `make gsm8k` runs
+`tests/test_evaluate.py` before it scores a checkpoint.
 
 ## Calling the CLI directly
 
