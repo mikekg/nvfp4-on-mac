@@ -6,7 +6,7 @@
 | OS | macOS 26.7.1 |
 | MLX | 0.32.5 |
 | mlx-lm | `3c5fda5` |
-| nvfp4-stream | `00b6887` (Nemotron 3 Nano 30B, Nemotron 3 Super 120B), `b9050c1` (Nemotron 3.5 Super VL 120B) |
+| nvfp4-stream | `00b6887` (Nemotron 3 Nano 30B, Nemotron 3 Super 120B), `b9050c1` (Nemotron 3.5 Super VL 120B), `f306807` (Nemotron 3 Nano 4B (FP8), Nemotron 3.5 Lightning 30B) |
 | Backend | Metal |
 | Prompt | `Write a 500-word essay about the beauty of Austria and its capital city.` (34 prompt tokens) |
 | Generated tokens | 500 |
@@ -34,6 +34,24 @@ Expert weights read from disk are the bytes of routed-expert weights the
 adapter reads from the checkpoint's files while it runs a prompt, because the
 router selected an expert that was not in the expert cache. A model with all
 experts in memory reads them once at startup and none while it generates.
+
+## Nemotron 3 Nano 4B (FP8): no routed experts
+
+`nvidia/NVIDIA-Nemotron-3-Nano-4B-FP8`. The model has no MoE layers, so it has
+two modes. Its FP8 weights run packed.
+
+| Model |  |
+|---|---|
+| Checkpoint | 5.27 GB |
+| Parameters | 3.97 B (FP8 2.68 B, BF16 1.29 B) |
+| Layers | 42 |
+
+| Mode | Generation, median of 6 runs | Generation, lowest to highest | Prompt, median | Peak memory | Load time |
+|---|---|---|---|---|---|
+| Eager | 25.19 tok/sec | 23.79 to 25.43 tok/sec | 199.98 tok/sec | 5.66 GB | 0.8 sec |
+| Full compiled | 25.16 tok/sec | 24.49 to 25.66 tok/sec | 199.75 tok/sec | 5.76 GB | 0.9 sec |
+
+All 18 runs generated the same text.
 
 ## Nemotron 3 Nano 30B: all experts in memory
 
@@ -76,6 +94,30 @@ The first run of a process:
 
 All 2,944 experts (16.52 GB) are loaded once at startup. A run has
 no expert-cache activity: 0 hits, 0 misses, 0 evictions.
+
+## Nemotron 3.5 Lightning 30B: all experts in memory
+
+`nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4`, resident expert mode.
+The checkpoint's multi-token-prediction head (2.67 GB) is not loaded.
+
+| Model |  |
+|---|---|
+| Checkpoint | 21.56 GB |
+| Routed experts | 16.52 GB (77% of the checkpoint) |
+| MoE layers | 23 |
+| Experts per layer | 128 |
+| Experts in the model | 2,944, 5.61 MB each |
+| Top-k | 6 of 128 per layer (4.7%) |
+
+| Mode | Generation, median of 6 runs | Generation, lowest to highest | Prompt, median | Peak memory | Load time |
+|---|---|---|---|---|---|
+| Eager | 41.47 tok/sec | 39.44 to 42.20 tok/sec | 106.51 tok/sec | 19.64 GB | 7.8 sec |
+| Expert compiled | 41.22 tok/sec | 40.69 to 42.40 tok/sec | 109.47 tok/sec | 19.64 GB | 7.6 sec |
+| Full compiled | 42.02 tok/sec | 41.70 to 43.04 tok/sec | 103.03 tok/sec | 19.64 GB | 7.6 sec |
+
+All 27 runs generated the same text. The routed experts have the layout of
+Nemotron 3 Nano 30B: each generated token selects 138 experts, 0.77 GB of
+expert weights, and none is read from disk.
 
 ## Nemotron 3 Super 120B: experts streamed from the checkpoint
 
@@ -247,22 +289,23 @@ tokens and 500 generated tokens.
 Eager mode. Parameters and bytes are those of the model the adapter runs.
 Nemotron 3 Super 120B was measured at `00b6887`, before FP8 weights ran packed.
 
-|  | Nemotron 3 Nano 30B | Nemotron 3.5 Super VL 120B | Nemotron 3 Super 120B |
-|---|---|---|---|
-| Parameters | 31.58 B | 120.67 B | 120.67 B |
-| Bytes of those parameters | 19.34 GB | 71.53 GB | 74.41 GB |
-| Bits per parameter | 4.90 | 4.74 | 4.93 |
-| Routed experts | 16.52 GB | 63.42 GB | 63.42 GB |
-| Routed experts in memory | all | 8.55 GB (13.5%) | 8.55 GB (13.5%) |
-| Parameters used per generated token | 3.58 B | 12.77 B | 12.77 B |
-| Selected expert weights per generated token | 0.77 GB | 2.73 GB | 2.73 GB |
-| Expert weights read from disk per generated token | 0 GB | 1.09 GB | 1.30 GB |
-| Generation | 39.66 tok/sec | 2.42 tok/sec | 1.84 tok/sec |
-| Peak memory | 20.07 GB | 17.35 GB | 24.88 GB |
-| GSM8K, strict / flexible | 90.45% / 90.45% | n/a | n/a |
+|  | Nemotron 3 Nano 4B (FP8) | Nemotron 3 Nano 30B | Nemotron 3.5 Lightning 30B | Nemotron 3.5 Super VL 120B | Nemotron 3 Super 120B |
+|---|---|---|---|---|---|
+| Parameters | 3.97 B | 31.58 B | 31.58 B | 120.67 B | 120.67 B |
+| Bytes of those parameters | 5.27 GB | 19.34 GB | 18.89 GB | 71.53 GB | 74.41 GB |
+| Bits per parameter | 10.60 | 4.90 | 4.79 | 4.74 | 4.93 |
+| Routed experts | none | 16.52 GB | 16.52 GB | 63.42 GB | 63.42 GB |
+| Routed experts in memory | n/a | all | all | 8.55 GB (13.5%) | 8.55 GB (13.5%) |
+| Parameters used per generated token | 3.97 B | 3.58 B | 3.58 B | 12.77 B | 12.77 B |
+| Selected expert weights per generated token | n/a | 0.77 GB | 0.77 GB | 2.73 GB | 2.73 GB |
+| Expert weights read from disk per generated token | 0 GB | 0 GB | 0 GB | 1.09 GB | 1.30 GB |
+| Generation | 25.19 tok/sec | 39.66 tok/sec | 41.47 tok/sec | 2.42 tok/sec | 1.84 tok/sec |
+| Prompt | 199.98 tok/sec | 95.74 tok/sec | 106.51 tok/sec | 2.59 tok/sec | 2.49 tok/sec |
+| Peak memory | 5.66 GB | 20.07 GB | 19.64 GB | 17.35 GB | 24.88 GB |
+| GSM8K, strict / flexible | n/a | 90.45% / 90.45% | 83.32% / 86.50% | n/a | n/a |
 
-Nemotron 3 Nano 30B holds every routed expert in memory and reads none from disk while
-it generates. The 63.42 GB of routed experts of Nemotron 3.5 Super VL 120B and Nemotron 3 Super 120B
+Nemotron 3 Nano 30B and Nemotron 3.5 Lightning 30B hold every routed expert in memory and
+read none from disk while they generate. The 63.42 GB of routed experts of Nemotron 3.5 Super VL 120B and Nemotron 3 Super 120B
 exceed the machine's 38.65 GB of memory. Their expert cache holds 69 of the
 512 experts of each layer, and a selected expert that is not in the cache is
 read from the checkpoint: 1.09 GB and 1.30 GB of expert weights per generated
@@ -307,10 +350,14 @@ gives throughput on B200 and B300 GPUs as ratios and charts.
 ## Reproduce
 
 ```sh
-# Nemotron 3 Nano 30B: eager, expert compiled, full compiled
-make run               MODEL_DIR=<Nemotron 3 Nano 30B checkpoint> RERUN_INTERPRETED=3
-make run-compile       MODEL_DIR=<Nemotron 3 Nano 30B checkpoint> RERUN_COMPILED=3
-make run-compile-model MODEL_DIR=<Nemotron 3 Nano 30B checkpoint> RERUN_COMPILED=3
+# Nemotron 3 Nano 4B (FP8): eager, full compiled
+make run               MODEL_DIR=<Nemotron 3 Nano 4B (FP8) checkpoint> RERUN_INTERPRETED=3
+make run-compile-model MODEL_DIR=<Nemotron 3 Nano 4B (FP8) checkpoint> RERUN_COMPILED=3
+
+# Nemotron 3 Nano 30B, Nemotron 3.5 Lightning 30B: eager, expert compiled, full compiled
+make run               MODEL_DIR=<checkpoint> RERUN_INTERPRETED=3
+make run-compile       MODEL_DIR=<checkpoint> RERUN_COMPILED=3
+make run-compile-model MODEL_DIR=<checkpoint> RERUN_COMPILED=3
 
 # Nemotron 3 Super 120B: eager, expert compiled
 make run         MODEL_DIR=<Nemotron 3 Super 120B checkpoint> RERUN_INTERPRETED=3
