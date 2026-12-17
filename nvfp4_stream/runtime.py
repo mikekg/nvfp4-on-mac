@@ -1,7 +1,7 @@
 # Copyright (c) 2026 the nvfp4-stream authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Adapt static weights and manage routed experts for MLX inference."""
+"""Load a checkpoint into an MLX-LM model and serve its routed experts from a cache."""
 
 from __future__ import annotations
 
@@ -24,7 +24,11 @@ _RESIDENT_RESERVE_BYTES = 4 << 30
 def select_expert_mode(
     requested: str, source_bytes: int, memory_bytes: int | None = None
 ) -> str:
-    """Resolve an explicit or automatic routed-expert residency mode."""
+    """Resolve the expert mode: "resident" (all experts in memory) or "stream".
+
+    "auto" is resident when the checkpoint fits in 75% of physical memory
+    minus 4 GiB, and stream otherwise.
+    """
     if requested not in ("auto", "resident", "stream"):
         raise ValueError(f"invalid expert mode: {requested}")
     if requested != "auto":
@@ -73,7 +77,11 @@ def expert_plan(
 
 
 class ExpertPool:
-    """Cache one MoE layer's experts in fixed slots."""
+    """Cache one MoE layer's experts in fixed slots.
+
+    A full pool evicts its least recently used expert. A resident pool has
+    one slot per expert and never evicts.
+    """
 
     def __init__(
         self,
@@ -165,6 +173,7 @@ class ExpertPool:
         return slot
 
     def _counters(self) -> np.ndarray:
+        """Return the hits, misses, evictions and bytes read so far."""
         return np.array(
             [self.hits, self.misses, self.evictions, self.reader.bytes_read],
             dtype=np.int64,
@@ -182,6 +191,7 @@ class ExpertPool:
             self.generation += self._counters() - before
 
     def _ensure(self, experts: list[int]) -> None:
+        """Load the requested experts that are not in a slot, evicting as needed."""
         if self.expert_stats:
             self._run_accessed_experts.update(experts)
         wanted = set(experts)
@@ -217,7 +227,7 @@ class ExpertPool:
         self.evaluate()
 
     def preload_all(self) -> None:
-        """Load and materialize a complete identity-indexed expert bank."""
+        """Load every expert of the layer, expert i into slot i."""
         import mlx.core as mx
 
         if self.slots != self.index.num_experts:
@@ -269,6 +279,8 @@ def _nvfp4_qmm(value, tensors, input_global_scale, indices):
             global_scale=input_global_scale,
             dtype=value.dtype,
         )
+    # On the GPU gather_qmm applies each expert's scale. On the CPU the scale
+    # multiplies the result below.
     kwargs = (
         {"global_scale": tensors["global_scale"]}
         if mx.default_device() == mx.gpu
@@ -314,6 +326,7 @@ def _expert_module(pool: ExpertPool, round_activations: bool = False):
             x = mx.expand_dims(x, (-2, -3))
 
             def qmm(value, projection):
+                """Apply one projection of the selected experts."""
                 return _nvfp4_qmm(
                     value,
                     pool.tensors[projection],
@@ -330,7 +343,12 @@ def _expert_module(pool: ExpertPool, round_activations: bool = False):
             return qmm(hidden, "down_proj").squeeze(-2)
 
         def __call__(self, x, indices):
-            """Execute direct resident slots or populate and remap a stream cache."""
+            """Run the routed MLP for the experts the router selected.
+
+            A streamed pool first loads the selected experts it does not
+            hold. A prompt chunk that selects more experts than the pool
+            has slots runs one token at a time.
+            """
             if pool.fully_resident:
                 return self._forward(x, indices.astype(mx.uint32))
             host = np.asarray(indices)
@@ -419,6 +437,7 @@ def _static_fp8_module(weight_shape, bias: bool):
                 self.bias = mx.zeros((out_dims,))
 
         def __call__(self, x):
+            """Multiply by the packed weight, then apply the tensor scale and the bias."""
             y = mx.quantized_matmul(
                 x,
                 self.weight,
@@ -443,13 +462,13 @@ def _resident_sanitizer(
     round_activations: bool = False,
     fp8_kernels: bool = True,
 ):
-    """Build the temporary in-memory sanitizer for dense and MoE loading."""
+    """Build the function that replaces the model class's sanitize while a checkpoint loads."""
     import mlx.core as mx
     import mlx.nn as nn
     from mlx.utils import tree_flatten, tree_unflatten
 
     def sanitize(model, weights):
-        """Adapt lazy in-memory weights and modules to the runtime layout."""
+        """Install the adapter's quantized modules and return the weights in their layout."""
         if index.prefix:
             # The language model of a vision-language checkpoint. The vision
             # tensors stay on disk.
@@ -589,7 +608,13 @@ def load_streaming_model(
     round_activations: bool = False,
     fp8_kernels: bool = True,
 ):
-    """Load common weights and prepare dense or pool-backed MoE inference."""
+    """Load a checkpoint through MLX-LM with the adapter's quantized modules.
+
+    Returns the model, the tokenizer, one expert pool per MoE layer and the
+    expert reader. In resident mode every expert is loaded and the reader is
+    closed. In stream mode the pools load experts as the router selects them,
+    and the caller closes the reader.
+    """
     import mlx.core as mx
     from mlx_lm import load
     from mlx_lm.utils import _get_classes
@@ -647,7 +672,7 @@ def load_streaming_model(
 
 @contextlib.contextmanager
 def streaming_model(*args, **kwargs):
-    """Yield loaded inference resources and always close their expert reader."""
+    """Yield what load_streaming_model returns and close the expert reader on exit."""
     model, tokenizer, pools, reader = load_streaming_model(*args, **kwargs)
     try:
         yield model, tokenizer, pools, reader

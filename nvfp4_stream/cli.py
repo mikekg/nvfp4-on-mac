@@ -1,7 +1,7 @@
 # Copyright (c) 2026 the nvfp4-stream authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Validate, load, generate, and report through the command-line interface."""
+"""The nvfp4-stream command: check a checkpoint, generate from it, report run statistics."""
 
 from __future__ import annotations
 
@@ -15,9 +15,9 @@ from .runtime import expert_plan, routed_mlp
 
 
 def _parser() -> argparse.ArgumentParser:
-    """Build the command-line interface for validation and inference."""
+    """Build the nvfp4-stream command line."""
     parser = argparse.ArgumentParser(
-        description="Run original ModelOpt-layout NVFP4 shards on MLX"
+        description="Run a ModelOpt NVFP4 or FP8 checkpoint on MLX from its original safetensors"
     )
     parser.add_argument("--model", required=True, help="local Hugging Face checkpoint directory")
     parser.add_argument("--prompt", default="Hello", help="one user message")
@@ -31,20 +31,60 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="report per-run expert-cache statistics",
     )
-    parser.add_argument("--max-tokens", type=int, default=1)
-    parser.add_argument("--prefill-chunk", type=int)
-    parser.add_argument("--expert-budget-gib", type=float, default=8.0)
     parser.add_argument(
-        "--expert-mode", choices=("auto", "resident", "stream"), default="auto"
+        "--max-tokens", type=int, default=1, help="tokens to generate (default: 1)"
     )
-    parser.add_argument("--workers", type=int, default=6)
-    parser.add_argument("--device", choices=("metal", "cpu"), default="metal")
-    parser.add_argument("--temp", type=float, default=0.0)
-    parser.add_argument("--top-p", type=float, default=1.0)
-    parser.add_argument("--raw-prompt", action="store_true")
-    parser.add_argument("--trust-remote-code", action="store_true")
-    parser.add_argument("--check-only", action="store_true")
-    parser.add_argument("--mlx-cache-gib", type=float, default=0.5)
+    parser.add_argument(
+        "--prefill-chunk",
+        type=int,
+        help="prompt tokens processed at once (default: 2048 with all experts "
+        "in memory, else what one layer's expert cache holds)",
+    )
+    parser.add_argument(
+        "--expert-budget-gib",
+        type=float,
+        default=8.0,
+        help="memory for the expert cache in stream mode (default: 8)",
+    )
+    parser.add_argument(
+        "--expert-mode",
+        choices=("auto", "resident", "stream"),
+        default="auto",
+        help="resident holds every routed expert in memory, stream reads "
+        "experts from the checkpoint as the router selects them "
+        "(default: auto, resident when the checkpoint fits in memory)",
+    )
+    parser.add_argument(
+        "--workers", type=int, default=6, help="threads that read experts (default: 6)"
+    )
+    parser.add_argument(
+        "--device", choices=("metal", "cpu"), default="metal", help="MLX device"
+    )
+    parser.add_argument(
+        "--temp", type=float, default=0.0, help="sampling temperature (default: 0, greedy)"
+    )
+    parser.add_argument(
+        "--top-p", type=float, default=1.0, help="nucleus sampling threshold (default: 1)"
+    )
+    parser.add_argument(
+        "--raw-prompt", action="store_true", help="skip the chat template"
+    )
+    parser.add_argument(
+        "--trust-remote-code",
+        action="store_true",
+        help="let the tokenizer run code from the checkpoint",
+    )
+    parser.add_argument(
+        "--check-only",
+        action="store_true",
+        help="print the checkpoint summary and exit without loading",
+    )
+    parser.add_argument(
+        "--mlx-cache-gib",
+        type=float,
+        default=0.5,
+        help="limit of MLX's buffer cache (default: 0.5)",
+    )
     parser.add_argument(
         "--compile", action="store_true", help="compile NVFP4 expert compute with MLX"
     )
@@ -67,12 +107,14 @@ def _parser() -> argparse.ArgumentParser:
         help="run FP8 weights packed on MLX's FP8 kernel (default); "
         "--no-fp8-kernels expands them to BF16 while loading",
     )
-    parser.add_argument("--runs", type=int, default=1)
+    parser.add_argument(
+        "--runs", type=int, default=1, help="generate this many times in one process"
+    )
     return parser
 
 
 def main(argv=None) -> None:
-    """Validate, load, and run a local checkpoint through the selected MLX path."""
+    """Check a local checkpoint, print its summary, then generate and print run statistics."""
     args = _parser().parse_args(argv)
     if args.runs < 1:
         raise SystemExit("--runs must be at least 1")

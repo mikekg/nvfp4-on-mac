@@ -13,6 +13,7 @@ from __future__ import annotations
 
 
 def _static_kv_cache_class():
+    """Build StaticKVCache; MLX is imported when it is first needed."""
     import mlx.core as mx
     from mlx_lm.models.cache import KVCache
 
@@ -26,6 +27,7 @@ def _static_kv_cache_class():
             self._pos = None
 
         def update_and_fetch(self, keys, values):
+            """Store one step's keys and values and return the cached keys and values."""
             if self.static is None:
                 if self.keys is None:
                     shape = keys.shape[:2] + (self.capacity,)
@@ -43,6 +45,7 @@ def _static_kv_cache_class():
             return state["keys"], state["values"]
 
         def make_mask(self, N, **kwargs):
+            """Mask the buffer positions that hold no token yet while frozen."""
             if self.static is None:
                 return super().make_mask(N, **kwargs)
             return (self._pos <= self.static["offset"])[None, None, None, :]
@@ -84,6 +87,7 @@ def enable_model_compile(model, capacity: int) -> None:
     current = {"cache": None, "step": None}
 
     def ready(inputs, cache, kwargs) -> bool:
+        """Whether a call is a one-token decode step whose whole state is arrays."""
         if cache is None or kwargs or tuple(inputs.shape) != (1, 1):
             return False
         for entry in cache:
@@ -97,13 +101,17 @@ def enable_model_compile(model, capacity: int) -> None:
         return True
 
     class CompiledDecode(base):
+        """The model's class with its one-token decode calls compiled."""
+
         def make_cache(self):
+            """Make the model's cache with a StaticKVCache for each KVCache."""
             return [
                 static_kv(capacity) if isinstance(entry, KVCache) else entry
                 for entry in super().make_cache()
             ]
 
         def __call__(self, inputs, cache=None, **kwargs):
+            """Run a one-token decode step compiled and every other call eagerly."""
             statics = [e for e in cache or () if isinstance(e, static_kv)]
             if not ready(inputs, cache, kwargs):
                 for entry in statics:

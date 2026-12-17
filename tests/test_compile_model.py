@@ -7,6 +7,7 @@ from nvfp4_stream.compile_model import enable_model_compile
 
 
 def _model():
+    """Build a small Nemotron-H with Mamba, MLP and attention layers."""
     args = nemotron_h.ModelArgs(
         model_type="nemotron_h", vocab_size=97, hidden_size=64,
         intermediate_size=128, max_position_embeddings=512,
@@ -23,6 +24,7 @@ def _model():
 
 
 def _decode(model, prompt, tokens):
+    """Run the prompt, then one call per token; return the logits and the cache."""
     cache = model.make_cache()
     model(prompt[None], cache=cache)
     mx.eval([entry.state for entry in cache])
@@ -34,6 +36,7 @@ def _decode(model, prompt, tokens):
 
 
 def run():
+    """Compare compiled and eager logits over two generations."""
     prompt = mx.array(list(range(3, 15)))
     tokens = [(5 * i + 1) % 97 for i in range(40)]
     expected, _ = _decode(_model(), prompt, tokens)

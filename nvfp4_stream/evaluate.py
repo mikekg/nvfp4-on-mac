@@ -1,7 +1,7 @@
 # Copyright (c) 2026 the nvfp4-stream authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Score a local checkpoint on GSM8K with lm-eval, in this process."""
+"""The nvfp4-eval command: score a local checkpoint on GSM8K with lm-eval, in this process."""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ class AdapterLM(MLXLM):
     def generate_until(self, requests) -> list[str]:
         """Answer each request greedily, stopping at its stop strings."""
         # ponytail: one request at a time on stream_generate, the path the
-        # adapter is measured on. batch_generate when run time matters.
+        # adapter is measured on. mlx-lm's batch_generate is the upgrade path.
         completions = []
         started = time.perf_counter()
         for context, options in tqdm([request.args for request in requests]):
@@ -75,25 +75,34 @@ class AdapterLM(MLXLM):
 
 
 def _parser() -> argparse.ArgumentParser:
+    """Build the nvfp4-eval command line."""
     parser = argparse.ArgumentParser(
         description="Score a local checkpoint on five-shot GSM8K"
     )
     parser.add_argument("--model", required=True, help="local Hugging Face checkpoint directory")
     parser.add_argument("--limit", type=int, help="score only the first N questions")
-    parser.add_argument("--max-tokens", type=int, default=512)
+    parser.add_argument(
+        "--max-tokens", type=int, default=512, help="tokens generated per question (default: 512)"
+    )
     parser.add_argument(
         "--chat-template-args",
         type=json.loads,
         default={"enable_thinking": False},
         help='JSON arguments for the chat template (default: \'{"enable_thinking": false}\')',
     )
-    parser.add_argument("--output-dir", type=Path, default=Path("eval-results"))
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path("eval-results"),
+        help="directory for the scores, the answers and the resume file",
+    )
     parser.add_argument(
         "--prefill-chunk",
         type=int,
         help="prompt tokens processed at once (default: 512 with all experts "
         "in memory, else what one layer's expert cache holds)",
     )
+    # The options below mean what they mean in nvfp4-stream.
     parser.add_argument("--mlx-cache-gib", type=float, default=0.5)
     parser.add_argument("--expert-budget-gib", type=float, default=8.0)
     parser.add_argument(

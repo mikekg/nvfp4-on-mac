@@ -4,6 +4,7 @@ from nvfp4_stream.cli import _parser
 
 
 def run():
+    """Check the defaults of the options that change how a model computes."""
     parser = _parser()
     assert parser.parse_args(["--model", "m"]).round_activations is False
     assert parser.parse_args(["--model", "m", "--round-activations"]).round_activations is True

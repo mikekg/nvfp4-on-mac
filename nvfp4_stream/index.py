@@ -1,7 +1,10 @@
 # Copyright (c) 2026 the nvfp4-stream authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Index checkpoint topology and safetensors without reading tensor payloads."""
+"""Index a checkpoint: its model family, tensor byte ranges and routed experts.
+
+Only config files and safetensors headers are read, no tensor payload.
+"""
 
 from __future__ import annotations
 
@@ -109,6 +112,7 @@ class Family:
     language_model: bool = False
     # A checkpoint may name no quantization algorithm.
     unquantized: bool = False
+    # The projections of one routed expert.
     projections: tuple[str, ...] = ("up_proj", "down_proj")
     # The config key that holds the number of routed experts in a layer.
     experts_key: str = "n_routed_experts"
@@ -156,7 +160,13 @@ FAMILIES = {
 
 
 class ModelOptIndex:
-    """Index byte ranges and routed-expert metadata without reading payloads."""
+    """A checkpoint directory, read from its config and safetensors headers.
+
+    Holds the model family, the byte range of every tensor of the language
+    model and the layout of its routed experts. Raises on a checkpoint the
+    adapter cannot run: unknown model type or quantization, missing shards,
+    inconsistent expert tensors.
+    """
 
     def __init__(self, model_dir: str | Path):
         self.model_dir = Path(model_dir).resolve()
@@ -261,7 +271,11 @@ class ModelOptIndex:
         )
 
     def nvfp4_format(self, prefix: str) -> str:
-        """Resolve a projection's NVFP4 activation policy from checkpoint metadata."""
+        """Return a projection's format from the quantization metadata.
+
+        "nvfp4" has NVFP4 weights and an activation scale; "nvfp4_w4a16" has
+        NVFP4 weights and activations that stay in their working dtype.
+        """
         # The metadata names either each expert projection (Nemotron 3.5
         # Lightning) or the layer's experts as one entry.
         key = prefix
@@ -310,7 +324,10 @@ class ModelOptIndex:
         return format
 
     def expert_bytes(self, layer: int) -> int:
-        """Count source bytes for one representative routed expert in a layer."""
+        """Count the checkpoint bytes of one routed expert of a layer.
+
+        Expert 0 stands for all: the experts of a layer share one layout.
+        """
         return sum(
             loc.nbytes
             for projection in self.projections
@@ -318,7 +335,7 @@ class ModelOptIndex:
         )
 
     def expert_slot_bytes(self, layer: int) -> int:
-        """Count runtime slot bytes for one routed expert in a layer."""
+        """Count the bytes one routed expert of a layer takes in an expert-cache slot."""
         return sum(
             loc.nbytes
             for projection in self.projections

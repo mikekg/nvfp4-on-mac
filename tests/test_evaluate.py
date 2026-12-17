@@ -8,6 +8,7 @@ from nvfp4_stream import evaluate
 
 
 def run():
+    """Check the task set and one answer generated through a stand-in model."""
     # The task comes from this repository, not from lm-eval's own gsm8k.
     manager = TaskManager(include_path=str(evaluate.TASKS), include_defaults=False)
     assert manager.all_tasks == ["gsm8k", "math_word_problems"], manager.all_tasks
@@ -16,6 +17,7 @@ def run():
     seen = []
 
     def fake_stream(model, tokenizer, prompt, **kwargs):
+        """Yield the pieces in place of mlx-lm's stream_generate."""
         seen.append(kwargs)
         for count, piece in enumerate(pieces, 1):
             yield SimpleNamespace(text=piece, prompt_tokens=len(prompt), generation_tokens=count)

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 the nvfp4-stream authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Read routed expert ranges directly with parallel, coalesced positional I/O."""
+"""Read routed experts from the checkpoint's safetensors with parallel positional I/O."""
 
 from __future__ import annotations
 
@@ -15,7 +15,13 @@ from .index import NVFP4_SCALE_DENOM, ModelOptIndex, TensorLoc
 
 
 class ExpertReader:
-    """Read selected routed-expert ranges from original safetensors shards."""
+    """Read selected routed experts from the original safetensors shards.
+
+    Ranges of one shard within ``merge_gap`` bytes of each other are read as
+    one span of at most ``max_span`` bytes. Spans are read on ``workers``
+    threads.
+    """
+
     def __init__(
         self,
         index: ModelOptIndex,
@@ -91,7 +97,7 @@ class ExpertReader:
 
     @staticmethod
     def _weight_np(raw: memoryview, loc: TensorLoc) -> np.ndarray:
-        """Expose a routed weight as a NumPy view of its exact stored bits."""
+        """View a packed NVFP4 weight as little-endian 32-bit words, without a copy."""
         u8 = np.frombuffer(raw, dtype=np.uint8).reshape(loc.shape)
         return u8.view("<u4").reshape(loc.shape[:-1] + (loc.shape[-1] // 4,))
 
@@ -108,7 +114,12 @@ class ExpertReader:
         )
 
     def read_experts_numpy(self, layer: int, experts: list[int]) -> dict:
-        """Synchronously load selected routed experts into host NumPy mappings."""
+        """Read the given experts of a layer into NumPy arrays.
+
+        Returns ``{expert: {projection: parts}}``. The parts are ``weight``,
+        ``scales``, ``global_scale`` and ``input_global_scale``, which is None
+        when the checkpoint has no activation scale.
+        """
         requests = []
         locations = {}
         for expert in experts:
@@ -150,7 +161,7 @@ class ExpertReader:
         return output
 
     def read_experts(self, layer: int, experts: list[int]) -> dict:
-        """Load selected routed experts into their MLX runtime representation."""
+        """Read the given experts of a layer as MLX arrays, in the layout of a cache slot."""
         import mlx.core as mx
 
         arrays = self.read_experts_numpy(layer, experts)
