@@ -24,6 +24,17 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--output", type=Path, help="write generated text to this file")
     parser.add_argument("--stats-output", type=Path, help="write run metrics as JSON")
     parser.add_argument(
+        "--verbose",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="print the run summary and per-run statistics as JSON (default: off)",
+    )
+    parser.add_argument(
+        "--speed",
+        action="store_true",
+        help="print prompt and generation tok/sec on one line after the text",
+    )
+    parser.add_argument(
         "--quiet-inference", action="store_true", help="suppress generated text"
     )
     parser.add_argument(
@@ -156,7 +167,8 @@ def main(argv=None) -> None:
     summary["slots_per_layer"] = plan.slots
     prefill_chunk = args.prefill_chunk or plan.prefill_chunk
     summary["prefill_chunk"] = prefill_chunk
-    print(json.dumps(summary, indent=2))
+    if args.verbose or args.check_only:
+        print(json.dumps(summary, indent=2))
     if args.check_only:
         return
 
@@ -246,7 +258,13 @@ def main(argv=None) -> None:
                 total_seconds=time.perf_counter() - started,
             )
             run_stats.append(stats)
-            print(json.dumps(stats, indent=2))
+            if args.speed:
+                print(
+                    f"prompt_tps: {response.prompt_tps:.3g} tok/sec; "
+                    f"generate_tps: {response.generation_tps:.3g} tok/sec"
+                )
+            if args.verbose:
+                print(json.dumps(stats, indent=2))
         if args.stats_output:
             args.stats_output.write_text(json.dumps(run_stats, indent=2))
 

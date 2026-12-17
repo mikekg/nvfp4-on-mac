@@ -206,7 +206,8 @@ own, for example `.venv/bin/python tests/test_resident.py`. `make gsm8k` runs
 
 The Makefile targets are thin wrappers around one command,
 `nvfp4-stream`. There's no separate benchmark mode. Every run streams
-generated text to stdout as it's produced, then prints a JSON stats block
+generated text to stdout as it's produced. `--speed` adds one line with
+prompt and generation tok/sec; `--verbose` prints a JSON stats block
 (prompt/generation tok/sec, peak memory, load and total time):
 
 ```sh
@@ -227,7 +228,9 @@ Options:
 | `--prompt TEXT` | User message; default `Hello` |
 | `--output FILE` | Write generated text; multiple runs add `-runN` to the name |
 | `--stats-output FILE` | Write all run metrics as one JSON list |
-| `--quiet-inference` | Suppress generated text but still print statistics |
+| `--verbose` | Print the run summary and per-run statistics as JSON (default: off) |
+| `--speed` | Print prompt and generation tok/sec on one line after the text |
+| `--quiet-inference` | Suppress generated text |
 | `--expert-stats` | Add per-run expert-cache cold/capacity misses and residency |
 | `--max-tokens N` | Maximum generated tokens per run; default `1` |
 | `--prefill-chunk N` | Tokens per prefill step; defaults to `2048` resident or slots divided by top-K streaming |

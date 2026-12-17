@@ -18,7 +18,7 @@ PIP        := $(VENV)/bin/pip
 ROUND_ACTIVATIONS ?=
 # NO_FP8_KERNELS=1 passes --no-fp8-kernels (FP8 weights expanded to BF16).
 NO_FP8_KERNELS ?=
-RUN        := $(VENV)/bin/nvfp4-stream $(if $(ROUND_ACTIVATIONS),--round-activations) \
+RUN        := $(VENV)/bin/nvfp4-stream --verbose $(if $(ROUND_ACTIVATIONS),--round-activations) \
 	$(if $(NO_FP8_KERNELS),--no-fp8-kernels)
 
 MLX_LM_DIR := mlx-lm
