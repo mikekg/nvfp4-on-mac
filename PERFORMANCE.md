@@ -117,8 +117,7 @@ expert weights, and none is read from disk.
 `nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB`, resident expert mode. Nemotron 3.5 Bolt is a
 vision-language model. The adapter runs its language model. The vision tower
 and projector stay in the checkpoint and take no memory. Nemotron 3.5 Bolt's routed experts
-are IQ2_XXS and run on the imported Metal kernels, so expert compiled mode does
-not apply and this model has two modes. In eager mode each MoE and Mamba block
+are IQ2_XXS and run on the imported Metal kernels. The model has two modes. In eager mode each MoE and Mamba block
 runs its one-token step as one compiled function on the imported fused
 kernels; full compiled mode compiles the whole decode step around them.
 

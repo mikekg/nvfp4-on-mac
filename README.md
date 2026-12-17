@@ -13,16 +13,11 @@ NVFP4 checkpoints:
 - [Qwen3.6 35B](https://huggingface.co/nvidia/Qwen3.6-35B-A3B-NVFP4) (its language model)
 - [Llama 3.1 8B](https://huggingface.co/nvidia/Llama-3.1-8B-Instruct-NVFP4)
 
-Other formats:
-
-- [Nemotron 3 Nano 4B (FP8)](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Nano-4B-FP8)
-- Llama 3.1 8B ([FP8](https://huggingface.co/nvidia/Llama-3.1-8B-Instruct-FP8), [BF16](https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct))
-- [Qwen2.5 3B (BF16)](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct)
-
-NVFP4 is an adaptive 4-bit floating point format with per-block scaling. To
-see it run on a GPU, including the free Colab T4 tier, see
-[NVFP4 on Google Colab](https://colab.research.google.com/github/mikekg/nvfp4-on-turing/blob/main/nvfp4-turing-t4-colab.ipynb)
-([repo](https://github.com/mikekg/nvfp4-on-turing)).
+- Nemotron 3 Super 120B and Nemotron 3.5 Super VL 120B (its language model)
+- Nemotron 3 Nano 30B, Nemotron 3.5 Lightning 30B and Nemotron 3 Nano 4B (FP8)
+- Nemotron 3.5 Bolt 74B (its language model); see [Nemotron 3.5 Bolt](#nemotron-35-bolt)
+- Qwen3.6-35B-A3B-NVFP4 (its text model)
+- Llama 3.1 8B in NVFP4, FP8 and BF16, and Qwen2.5
 
 A checkpoint that fits in unified memory is loaded whole. A larger one keeps
 its routed experts on the SSD and holds the most recently used ones in a
@@ -105,7 +100,7 @@ continues a run that stopped.
 | Target | Does |
 |---|---|
 | `make download` / `make model` | Downloads `MODEL_ID` from Hugging Face into `MODEL_DIR` |
-| `make install` | Creates a venv and installs MLX, mlx-lm, and this adapter |
+| `make install` | Creates a venv and installs MLX, mlx-lm `main`, mlx-vlm, and this adapter |
 | `make patch` | Applies the mlx-lm final-lookahead patch |
 | `make unit-test` | Runs the offline checks |
 | `make test` | Runs the offline checks, then asks the model for the capital of Austria |

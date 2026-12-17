@@ -20,8 +20,7 @@ ROUND_ACTIVATIONS ?=
 # NO_FP8_KERNELS=1 passes --no-fp8-kernels (FP8 weights expanded to BF16).
 NO_FP8_KERNELS ?=
 # Nemotron 3.5 Bolt runs its IQ2_XXS experts, NVFP4 Mamba projections and
-# one-token block steps on txgsync's model file. The file is downloaded from its repository and
-# imported as it is; it is not part of this repository.
+# one-token block steps on txgsync's model file, downloaded from its repository.
 # BOLT_FILE_REV=<commit, tag or branch> selects another revision of it.
 BOLT_FILE_REPO ?= txgsync/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-MLX
 BOLT_FILE_REV  ?=

@@ -132,8 +132,8 @@ scale `d` and 32 signed bytes `q` with `w = d * q`. MLX's 8-bit kernel computes
 each byte (`u = q + 128`) and sets `scale = d` and `bias = -128 * d`: the same
 weights, still one byte each.
 
-`nemotron_bolt.py` is imported from the path given by `--model-file` and is not
-part of this repository. The loader uses six names from it: the layers
+`nemotron_bolt.py` is imported from the path given by `--model-file`. The
+loader uses six names from it: the layers
 `IQ2SwitchMLP`, `IQ2Linear` and `NVFP4Linear`, the block splitter
 `iq2xxs_planes`, and the one-token block functions `moe_decode` and
 `mamba_decode`.
@@ -149,11 +149,10 @@ MLX-LM's cache. Every other call (a prompt, a batch, a masked step, the first
 step of an empty cache) goes to MLX-LM's block, which computes the same
 function with the same layers. The attention blocks are MLX-LM's.
 
-The fused MoE kernel reads the router matrix as BF16, so Nemotron 3.5 Bolt keeps the router
-in the checkpoint's BF16; the FP32 router cast of the other Nemotron
-checkpoints is not applied.
+The fused MoE kernel reads the router matrix as BF16, so Nemotron 3.5 Bolt's
+router runs in BF16.
 
-The experts are not streamed. They load with the rest of the model, one layer
+The experts load with the rest of the model, one layer
 at a time, so that a layer's stacked experts replace the per-expert tensors
 before the next layer is read.
 
