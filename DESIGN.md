@@ -252,6 +252,14 @@ loader reads checkpoint shards in place and never rewrites the checkpoint.
 
 NVIDIA's `qwen3_5_moe` NVFP4 export is supported for text generation. Its
 three expert projections use SwiGLU and the same cache and disk reader.
+
+A vision-language checkpoint (`model_type=nemotron_h_omni`, Nemotron 3.5 Super
+VL) is supported for text generation. Its language model is a `nemotron_h`
+model whose tensors and quantization entries carry a `language_model.` prefix
+and whose config is the checkpoint's `llm_config`. The index drops the prefix
+and every tensor outside it, so the loader, the expert cache and the disk
+reader see a `nemotron_h` checkpoint. The vision tower and projector stay on
+disk.
 Activation rounding is off by default; `--round-activations` enables it for
 modules whose metadata is `NVFP4`. Per-module `W4A16_NVFP4` metadata never
 rounds activations, with or without the flag, and weights stay packed. Qwen's attention,
