@@ -40,18 +40,14 @@ statistics.
 
 ## Prerequisites
 
-- macOS on Apple Silicon (tested on an M3 Pro, 36 GB unified memory)
-- Xcode Command Line Tools (`xcode-select --install`) — provides `git` and
-  `make`; no local Metal compiler is needed for the MLX release wheel.
-- [Homebrew](https://brew.sh)
-- `make`, if for some reason it isn't already on your system (Xcode Command
-  Line Tools normally provide it):
-  ```sh
-  brew install make
-  ```
-- Python 3.11+
-- Free disk for the selected checkpoint (~19 GB for Nemotron 3 Nano, ~80 GB for Nemotron 3 Super)
-- ~25 GB free unified memory to run it
+- An Apple Silicon Mac (tested on an M3 Pro with 36 GB, macOS 26.7.1)
+- Xcode Command Line Tools, for `git` and `make`: `xcode-select --install`
+- Python 3.11 or later (tested with 3.14). The Command Line Tools' `python3`
+  is 3.9; `brew install python` installs a current one.
+- Disk for the checkpoint: 5 GB for Nemotron 3 Nano 4B (FP8), 19 GB for
+  Nemotron 3 Nano 30B, 74 GB for Nemotron 3 Super 120B
+- Memory: 5.7 GB to 24.9 GB at peak, by model; see
+  [PERFORMANCE.md](PERFORMANCE.md#the-models-side-by-side)
 
 ## Install and run
 
