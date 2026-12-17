@@ -6,14 +6,14 @@
 | OS | macOS 26.7.1 |
 | MLX | 0.32.5 |
 | mlx-lm | `3c5fda5` |
-| nvfp4-stream | `00b6887` |
+| nvfp4-stream | `00b6887` (Nano 30B, Super 120B), `b9050c1` (Super VL 120B) |
 | Backend | Metal |
 | Prompt | `Write a 500-word essay about the beauty of Austria and its capital city.` (34 prompt tokens) |
 | Generated tokens | 500 |
 | Sampling | temperature 0 |
 | Activations | not rounded (default) |
 
-Both models are measured the same way. After a warm-up process, each mode
+All models are measured the same way. After a warm-up process, each mode
 runs as one process of three runs per round. There are as many rounds as
 modes, and the order of the modes rotates each round. Speed figures are the
 median over the runs that follow the first run of a process. Expert-cache
@@ -147,6 +147,127 @@ tokens and 500 generated tokens.
 | Read calls | 458,601 | 458,601 |
 | Run time | 306.6 sec | 312.0 sec |
 
+## Nemotron 3.5 Super VL 120B: experts streamed from the checkpoint
+
+`nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4`, streaming expert mode,
+`--expert-budget-gib 8`. Nemotron 3.5 Super VL is a vision-language model. The
+adapter runs its language model. The vision tower, the projector and the
+multi-token-prediction head stay in the checkpoint and take no memory. Full
+compiled mode needs all experts in memory, so this model has two modes.
+
+The language model has the same parameter count as Nemotron 3 Super 120B
+(120.67 B, of which 112.74 B in routed experts) in 71.53 GB against 74.41 GB.
+The Nemotron 3 Super figures above were measured at `00b6887`, which expanded
+FP8 weights to BF16 when loading; this model was measured at `b9050c1`, which
+runs FP8 weights packed.
+
+| Model |  |
+|---|---|
+| Checkpoint | 74.99 GB |
+| Language model | 71.53 GB, 120.67 B parameters, 4.74 bits per parameter |
+| Routed experts | 63.42 GB (89% of the language model), 112.74 B parameters, NVFP4 |
+| Rest of the language model | 8.11 GB, 7.93 B parameters (FP8 5.21 B, NVFP4 1.76 B, BF16 0.96 B) |
+| Vision tower, projector and multi-token-prediction head | 3.45 GB, 3.78 B parameters, not loaded |
+| MoE layers | 40 |
+| Experts per layer | 512 |
+| Experts in the model | 20,480, 3.10 MB each |
+| Top-k | 22 of 512 per layer (4.3%) |
+
+| Expert cache |  |
+|---|---|
+| Budget | 8 GiB (8.59 GB) |
+| Slots per layer | 69 of 512 experts (13.5%), 3.1 times top-k |
+| Experts in memory | 2,760 of 20,480, 8.55 GB |
+| Prefill chunk | 3 tokens |
+
+### Speed and memory
+
+| Mode | Generation, median of 4 runs | Generation, lowest to highest | Prompt, median | Peak memory | Load time |
+|---|---|---|---|---|---|
+| Eager | 2.42 tok/sec | 2.38 to 2.45 tok/sec | 2.59 tok/sec | 17.35 GB | 5.2 sec |
+| Expert compiled | 2.37 tok/sec | 2.33 to 2.42 tok/sec | 2.62 tok/sec | 17.35 GB | 4.9 sec |
+
+All 12 runs generated the same text.
+
+The first run of a process:
+
+| Mode | Generation, median | Prompt, median |
+|---|---|---|
+| Eager | 2.39 tok/sec | 2.59 tok/sec |
+| Expert compiled | 2.39 tok/sec | 2.48 tok/sec |
+
+Peak memory is 17.35 GB: the 8.11 GB of the language model
+outside its routed experts, the 8.55 GB of experts in the cache and
+0.68 GB of working memory.
+
+### Expert cache per generated token, relative to top-k
+
+First run of a process: the cache starts empty.
+
+Each generated token selects top-k 22 experts in each of the 40 layers:
+880 experts, 2.73 GB of expert weights.
+
+| Per generated token | Eager | Expert compiled |
+|---|---|---|
+| Found in the cache, per layer | 13.2 of 22 (60.1%) | 13.2 of 22 (60.1%) |
+| Found in the cache, all 40 layers | 529 | 529 |
+| Loaded from the checkpoint, per layer | 8.8 of 22 (39.9%) | 8.8 of 22 (39.9%) |
+| Loaded from the checkpoint, all 40 layers | 351 | 351 |
+| Evicted, per layer | 8.8 of 22 (39.9%) | 8.8 of 22 (39.9%) |
+| Evicted, all 40 layers | 351 | 351 |
+| Read from the checkpoint, per layer | 27.2 MB | 27.2 MB |
+| Read from the checkpoint, all 40 layers | 1.09 GB | 1.09 GB |
+| Time | 0.42 sec | 0.42 sec |
+
+### Expert cache over a run
+
+First run of a process: the cache starts empty. One run is 34 prompt
+tokens and 500 generated tokens.
+
+| Per run | Eager | Expert compiled |
+|---|---|---|
+| Hits: selected expert already in the cache | 272,727 | 272,727 |
+| Misses: expert loaded from the checkpoint | 188,530 | 188,530 |
+| Cold misses: first load of that expert | 18,993 (10.1% of misses) | 18,993 (10.1% of misses) |
+| Capacity misses: expert was evicted and is loaded again | 169,537 (89.9% of misses) | 169,537 (89.9% of misses) |
+| Evictions | 185,770 | 185,770 |
+| Distinct experts selected | 18,993 of 20,480 (92.7%) | 18,993 of 20,480 (92.7%) |
+| Read from the checkpoint | 583.92 GB | 583.92 GB |
+| Read from the checkpoint, in units of all routed experts | 9.2 times | 9.2 times |
+| Read calls | 387,782 | 387,782 |
+| Run time | 223.5 sec | 224.1 sec |
+
+## Reported performance on other hardware
+
+Figures published by NVIDIA for the same models on GPUs. They are serving
+throughput under concurrent requests, so they are not comparable with the
+single-request figures above.
+
+Nemotron 3.5 Super VL, from the
+[technical report](https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3.5-Super-and-Lightning-Technical-Report.pdf)
+(Figure 10, Tables 24 and 25). The workload of the first four rows is 20 turns
+with a 51,200-token shared prefix, 2,048 input tokens and 1,024 output tokens
+per turn, served with vLLM. Throughput is the highest that keeps at least
+50 tok/sec per user.
+
+| Hardware | Weights | Configuration | Output throughput | Per user |
+|---|---|---|---|---|
+| 1 H100 80GB | BF16 | | 522 tok/sec per GPU | at least 50 tok/sec |
+| 1 H100 80GB | NVFP4 (W4A16) | | 970 tok/sec per GPU | at least 50 tok/sec |
+| 1 GB200 (B200 GPU) | BF16 | | 1,778 tok/sec per GPU | at least 50 tok/sec |
+| 1 GB200 (B200 GPU) | NVFP4 (W4A4) | | 4,324 tok/sec per GPU | at least 50 tok/sec |
+| 1 GB200 (B200 GPU) | NVFP4 | 64 concurrent requests, 5 MTP draft tokens, ReplaySSM | 4,856 tok/sec per GPU | 89.9 tok/sec |
+| 11 Vera Rubin VR200 | NVFP4 | Dynamo and vLLM, aggregated, replay of SWE-bench Pro coding sessions, 5 MTP draft tokens | 2,969 tok/sec per GPU | 96.6 tok/sec |
+| 11 Vera Rubin VR200 | NVFP4 | the same, disaggregated (7 prefill and 4 decode GPUs) | 3,276 tok/sec per GPU | 155.9 tok/sec |
+
+At the lowest latency the same report gives 575.7 tok/sec per user on H100
+and 764.9 tok/sec per user on GB200 with NVFP4 weights (509.1 and 587.5 with
+BF16).
+
+Nemotron 3 Super: the
+[technical report](https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3-Super-Technical-Report.pdf)
+gives throughput on B200 and B300 GPUs as ratios and charts.
+
 ## Reproduce
 
 ```sh
@@ -158,6 +279,10 @@ make run-compile-model MODEL_DIR=<Nano 30B checkpoint> RERUN_COMPILED=3
 # Super 120B: eager, expert compiled
 make run         MODEL_DIR=<Super 120B checkpoint> RERUN_INTERPRETED=3
 make run-compile MODEL_DIR=<Super 120B checkpoint> RERUN_COMPILED=3
+
+# Super VL 120B: eager, expert compiled
+make run         MODEL_DIR=<Super VL 120B checkpoint> RERUN_INTERPRETED=3
+make run-compile MODEL_DIR=<Super VL 120B checkpoint> RERUN_COMPILED=3
 ```
 
 Each target prints the run statistics and writes them to
