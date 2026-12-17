@@ -77,7 +77,7 @@ def enable_model_compile(model, capacity: int) -> None:
     """Make one-token decode calls on ``model`` run as one compiled function.
 
     ``capacity`` is the most positions an attention layer holds while compiled.
-    Prefill, and decode past ``capacity``, run eagerly as before.
+    Prefill, and decode past ``capacity``, run eagerly.
     """
     import mlx.core as mx
     from mlx_lm.models.cache import ArraysCache, KVCache

@@ -37,10 +37,6 @@ GSM8K scores.
 - An Apple Silicon Mac
 - Xcode Command Line Tools, for `git` and `make`: `xcode-select --install`
 - Python 3.11 or later: `brew install python`
-- Disk for the checkpoint: 5 GB for Nemotron 3 Nano 4B (FP8), 19 GB for
-  Nemotron 3 Nano 30B, 74 GB for Nemotron 3 Super 120B
-- Memory: 5.7 GB to 24.9 GB at peak, by model; see
-  [PERFORMANCE.md](PERFORMANCE.md#the-models-side-by-side)
 
 ## Install and run
 
@@ -76,7 +72,7 @@ make test MODEL_DIR=~/models/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4
 | `--prompt TEXT` | User message; default `Hello` |
 | `--output FILE` | Write generated text; multiple runs add `-runN` to the name |
 | `--stats-output FILE` | Write all run metrics as one JSON list |
-| `--verbose` | Print the run summary and per-run statistics as JSON (default: off) |
+| `--verbose` | Print the run summary and per-run statistics as JSON |
 | `--speed` | Print prompt and generation tok/sec on one line after the text |
 | `--quiet-inference` | Suppress generated text |
 | `--expert-stats` | Add per-run expert-cache cold/capacity misses and residency |
@@ -93,9 +89,9 @@ make test MODEL_DIR=~/models/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4
 | `--check-only` | Validate and summarize the checkpoint without loading the model |
 | `--mlx-cache-gib GIB` | MLX cache limit; default `0.5` GiB |
 | `--compile` | Compile NVFP4 expert compute with MLX |
-| `--compile-model` | Compile the complete decode step with MLX. Nemotron-H in resident expert mode only; replaces `--compile` |
+| `--compile-model` | Compile the complete decode step with MLX |
 | `--round-activations` | Round activations to NVFP4 before each NVFP4 matmul |
-| `--fp8-kernels`, `--no-fp8-kernels` | Run FP8 weights on MLX's FP8 kernel (default), or expand them to BF16 while loading |
+| `--no-fp8-kernels` | Expand FP8 weights to BF16 while loading |
 | `--runs N` | Sequential runs sharing one loaded model and expert cache; default `1` |
 
 ## GSM8K accuracy
@@ -116,13 +112,13 @@ continues a run that stopped.
 | Target | Does |
 |---|---|
 | `make download` / `make model` | Downloads `MODEL_ID` from Hugging Face into `MODEL_DIR` |
-| `make install` | Creates a venv and installs MLX, mlx-lm `main`, and this adapter |
+| `make install` | Creates a venv and installs MLX, mlx-lm, and this adapter |
 | `make patch` | Applies the mlx-lm final-lookahead patch |
-| `make unit-test` | Runs the offline tests; no checkpoint needed |
+| `make unit-test` | Runs the offline checks |
 | `make test` | Runs the offline checks, then asks the model for the capital of Austria |
 | `make test-compile` | Runs the same test with compiled expert compute |
 | `make test-compile-model` | Runs the same test with the whole decode step compiled |
-| `make run` | Runs the interpreted Metal essay `RERUN_INTERPRETED` times and writes the metrics to `interpreted-runs.json` |
+| `make run` | Runs the essay `RERUN_INTERPRETED` times and writes the metrics to `interpreted-runs.json` |
 | `make run-compile` | Runs the essay with `--compile` `RERUN_COMPILED` times and writes the metrics to `compile-runs.json` |
 | `make run-compile-model` | Runs the essay with `--compile-model` `RERUN_COMPILED` times and writes the metrics to `compile-model-runs.json` |
 | `make metal-bench` | Times a 500-token essay on Metal |
@@ -135,7 +131,7 @@ continues a run that stopped.
 |---|---|
 | `MODEL_ID` | Hugging Face repository to download; default Nemotron 3 Super 120B |
 | `MODEL_DIR` | Checkpoint directory to run; default `models/<name of MODEL_ID>` |
-| `MLX_LM_REF` | mlx-lm revision for a fresh clone; default `main` |
+| `MLX_LM_REF` | mlx-lm commit, tag or branch to clone |
 | `ROUND_ACTIVATIONS` | `1` passes `--round-activations` |
 | `NO_FP8_KERNELS` | `1` passes `--no-fp8-kernels` |
 | `RERUN_INTERPRETED`, `RERUN_COMPILED` | Run counts for `run`, `run-compile` and `run-compile-model`; default `2` |

@@ -3,7 +3,7 @@
 
 """Index a checkpoint: its model family, tensor byte ranges and routed experts.
 
-Only config files and safetensors headers are read, no tensor payload.
+It reads config files and safetensors headers.
 """
 
 from __future__ import annotations
@@ -271,7 +271,7 @@ class ModelOptIndex:
         """Return a projection's format from the quantization metadata.
 
         "nvfp4" has NVFP4 weights and an activation scale; "nvfp4_w4a16" has
-        NVFP4 weights and activations that stay in their working dtype.
+        NVFP4 weights and 16-bit activations.
         """
         # The metadata names either each expert projection (Nemotron 3.5
         # Lightning) or the layer's experts as one entry.

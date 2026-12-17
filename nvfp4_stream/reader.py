@@ -15,7 +15,7 @@ from .index import NVFP4_SCALE_DENOM, ModelOptIndex, TensorLoc
 
 
 class ExpertReader:
-    """Read selected routed experts from the original safetensors shards.
+    """Read selected routed experts from the safetensors shards.
 
     Ranges of one shard within ``merge_gap`` bytes of each other are read as
     one span of at most ``max_span`` bytes. Spans are read on ``workers``
@@ -97,7 +97,7 @@ class ExpertReader:
 
     @staticmethod
     def _weight_np(raw: memoryview, loc: TensorLoc) -> np.ndarray:
-        """View a packed NVFP4 weight as little-endian 32-bit words, without a copy."""
+        """View a packed NVFP4 weight as little-endian 32-bit words."""
         u8 = np.frombuffer(raw, dtype=np.uint8).reshape(loc.shape)
         return u8.view("<u4").reshape(loc.shape[:-1] + (loc.shape[-1] // 4,))
 

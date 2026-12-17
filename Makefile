@@ -34,8 +34,7 @@ GSM8K_LIMIT ?=
 PROMPT_TEST  := What is the capital of Austria?
 PROMPT_ESSAY := Write a 500-word essay about the beauty of Austria and its capital city.
 
-# What a target that runs the model needs. The checkpoint is fetched only when
-# MODEL_DIR holds none; `make download` always resumes or refreshes it.
+# What a target that runs the model needs.
 READY := install patch $(MODEL_DIR)/config.json
 
 .PHONY: download model install patch unit-test test test-compile \
@@ -75,7 +74,7 @@ patch:
 			exit 1; \
 		fi
 
-# Offline checks: no checkpoint and no download.
+# Offline checks.
 unit-test: install patch
 	$(PY) tests/test_cli.py
 	$(PY) tests/test_resident.py

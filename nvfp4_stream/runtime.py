@@ -126,7 +126,7 @@ class ExpertPool:
             }
 
     def reset_stats(self) -> None:
-        """Reset per-run counters without changing cache contents or LRU state."""
+        """Reset the per-run counters."""
         self.hits = self.misses = self.evictions = 0
         self.cold_misses = self.capacity_misses = 0
         self.generation[:] = 0
@@ -415,14 +415,14 @@ def _static_nvfp4_module(weight_shape, scale_shape, bias: bool, round_activation
 
 
 def _static_fp8_module(weight_shape, bias: bool):
-    """Build a linear that runs packed FP8 weights with MLX's mxfp8 kernel."""
+    """Build a linear that runs FP8 weights with MLX's mxfp8 kernel."""
     import mlx.core as mx
     import mlx.nn as nn
 
     out_dims, in_dims = weight_shape
 
     class StaticFP8Linear(nn.Module):
-        """Run E4M3 weights packed, with the tensor scale on the output.
+        """Run E4M3 weights with the tensor scale on the output.
 
         ModelOpt FP8 is E4M3 bytes and one float scale per tensor. MLX's mxfp8
         kernel takes E4M3 bytes and a power-of-two scale per 32 values, so the
@@ -477,8 +477,8 @@ def _resident_sanitizer(
                 for key, value in weights.items()
                 if key.startswith(index.prefix)
             }
-        # Routed experts come from the pool. MLX-LM's own sanitizer does the
-        # rest of the layout work: key names, conv axes, heads it does not run.
+        # Routed experts come from the pool. MLX-LM's sanitizer does the
+        # layout work: key names, conv axes.
         weights = base_sanitize(
             model,
             {key: value for key, value in weights.items() if ".experts." not in key},
@@ -558,7 +558,7 @@ def _resident_sanitizer(
                 and weight.shape[1] % 32 == 0
                 and scale.size == 1
             ):
-                # FP8 stays packed and runs on the mxfp8 kernel.
+                # FP8 runs on the mxfp8 kernel.
                 replacements.append(
                     (
                         prefix,
@@ -620,7 +620,6 @@ def load_streaming_model(
     from mlx_lm.utils import _get_classes
 
     model_dir = index.model_dir
-    # MLX-LM resolves the model class itself, so its module layout can change.
     # A vision-language checkpoint: MLX-LM builds its language model.
     language_config = index.language_config or {}
     model_class, _ = _get_classes({**index.config, **language_config})
@@ -647,9 +646,7 @@ def load_streaming_model(
                     model_config={
                         **language_config,
                         "num_hidden_layers": index.num_layers,
-                        # This adapter builds every quantized module itself.
-                        # Without this, MLX-LM reads hf_quant_config.json and
-                        # fails on it (KeyError: 'quant_method').
+                        # The adapter builds the quantized modules.
                         "quantization_config": None,
                     },
                 )

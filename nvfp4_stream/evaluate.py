@@ -41,8 +41,8 @@ class AdapterLM(MLXLM):
 
     def generate_until(self, requests) -> list[str]:
         """Answer each request greedily, stopping at its stop strings."""
-        # ponytail: one request at a time on stream_generate, the path the
-        # adapter is measured on. mlx-lm's batch_generate is the upgrade path.
+        # ponytail: one request at a time; mlx-lm's batch_generate is the
+        # upgrade path.
         completions = []
         started = time.perf_counter()
         for context, options in tqdm([request.args for request in requests]):
@@ -102,7 +102,7 @@ def _parser() -> argparse.ArgumentParser:
         help="prompt tokens processed at once (default: 512 with all experts "
         "in memory, else what one layer's expert cache holds)",
     )
-    # The options below mean what they mean in nvfp4-stream.
+    # The options of nvfp4-stream.
     parser.add_argument("--mlx-cache-gib", type=float, default=0.5)
     parser.add_argument("--expert-budget-gib", type=float, default=8.0)
     parser.add_argument(
@@ -121,8 +121,7 @@ def main(argv=None) -> None:
     model_dir = Path(args.model)
     try:
         index = ModelOptIndex(model_dir)
-        # ponytail: 512 keeps the longest GSM8K prompt (about 1,700 tokens)
-        # within memory next to a 23 GB model; raise it with --prefill-chunk.
+        # ponytail: 512 bounds prompt memory; raise it with --prefill-chunk.
         plan = expert_plan(
             index, args.expert_mode, args.expert_budget_gib, resident_chunk=512
         )

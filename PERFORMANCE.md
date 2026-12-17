@@ -7,9 +7,8 @@
 | Prompt | `Write a 500-word essay about the beauty of Austria and its capital city.` (34 prompt tokens) |
 | Generated tokens | 500 |
 | Sampling | temperature 0 |
-| Activations | not rounded (default) |
 
-All models are measured the same way. After a warm-up process, each mode
+After a warm-up process, each mode
 runs as one process of three runs per round. There are as many rounds as
 modes, and the order of the modes rotates each round. Speed figures are the
 median over the runs that follow the first run of a process. Expert-cache
@@ -29,12 +28,11 @@ MoE layer. B is 10^9 parameters.
 Expert weights read from disk are the bytes of routed-expert weights the
 adapter reads from the checkpoint's files while it runs a prompt, because the
 router selected an expert that was not in the expert cache. A model with all
-experts in memory reads them once at startup and none while it generates.
+experts in memory reads them once at startup.
 
 ## Nemotron 3 Nano 4B (FP8): no routed experts
 
-`nvidia/NVIDIA-Nemotron-3-Nano-4B-FP8`. The model has no MoE layers, so it has
-two modes. Its FP8 weights run packed.
+`nvidia/NVIDIA-Nemotron-3-Nano-4B-FP8`. The model has no MoE layers.
 
 | Model |  |
 |---|---|
@@ -88,13 +86,11 @@ The first run of a process:
 | Selected in all 23 layers | 138 | 0.77 GB |
 | Loaded from the checkpoint | 0 | 0 GB |
 
-All 2,944 experts (16.52 GB) are loaded once at startup. A run has
-no expert-cache activity: 0 hits, 0 misses, 0 evictions.
+All 2,944 experts (16.52 GB) are loaded once at startup.
 
 ## Nemotron 3.5 Lightning 30B: all experts in memory
 
 `nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4`, resident expert mode.
-The checkpoint's multi-token-prediction head (2.67 GB) is not loaded.
 
 | Model |  |
 |---|---|
@@ -111,15 +107,13 @@ The checkpoint's multi-token-prediction head (2.67 GB) is not loaded.
 | Expert compiled | 41.22 tok/sec | 40.69 to 42.40 tok/sec | 109.47 tok/sec | 19.64 GB | 7.6 sec |
 | Full compiled | 42.02 tok/sec | 41.70 to 43.04 tok/sec | 103.03 tok/sec | 19.64 GB | 7.6 sec |
 
-All 27 runs generated the same text. The routed experts have the layout of
-Nemotron 3 Nano 30B: each generated token selects 138 experts, 0.77 GB of
-expert weights, and none is read from disk.
+All 27 runs generated the same text. Each generated token selects 138 experts, 0.77 GB of
+expert weights.
 
 ## Nemotron 3 Super 120B: experts streamed from the checkpoint
 
 `nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4`, streaming expert mode,
-`--expert-budget-gib 8`. Full compiled mode needs all experts in memory, so
-this model has two modes.
+`--expert-budget-gib 8`, `--no-fp8-kernels`.
 
 | Model |  |
 |---|---|
@@ -194,14 +188,10 @@ tokens and 500 generated tokens.
 
 `nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4`, streaming expert mode,
 `--expert-budget-gib 8`. Nemotron 3.5 Super VL is a vision-language model. The
-adapter runs its language model. The vision tower, the projector and the
-multi-token-prediction head stay in the checkpoint and take no memory. Full
-compiled mode needs all experts in memory, so this model has two modes.
+adapter runs its language model.
 
 The language model has the same parameter count as Nemotron 3 Super 120B
 (120.67 B, of which 112.74 B in routed experts) in 71.53 GB against 74.41 GB.
-The Nemotron 3 Super 120B figures above are with FP8 weights expanded to BF16
-(`NO_FP8_KERNELS=1`).
 
 | Model |  |
 |---|---|
@@ -209,7 +199,6 @@ The Nemotron 3 Super 120B figures above are with FP8 weights expanded to BF16
 | Language model | 71.53 GB, 120.67 B parameters, 4.74 bits per parameter |
 | Routed experts | 63.42 GB (89% of the language model), 112.74 B parameters, NVFP4 |
 | Rest of the language model | 8.11 GB, 7.93 B parameters (FP8 5.21 B, NVFP4 1.76 B, BF16 0.96 B) |
-| Vision tower, projector and multi-token-prediction head | 3.45 GB, 3.78 B parameters, not loaded |
 | MoE layers | 40 |
 | Experts per layer | 512 |
 | Experts in the model | 20,480, 3.10 MB each |
@@ -282,8 +271,6 @@ tokens and 500 generated tokens.
 ## The models side by side
 
 Eager mode. Parameters and bytes are those of the model the adapter runs.
-The Nemotron 3 Super 120B figures are with FP8 weights expanded to BF16
-(`NO_FP8_KERNELS=1`).
 
 |  | Nemotron 3 Nano 4B (FP8) | Nemotron 3 Nano 30B | Nemotron 3.5 Lightning 30B | Nemotron 3.5 Super VL 120B | Nemotron 3 Super 120B |
 |---|---|---|---|---|---|
@@ -300,8 +287,7 @@ The Nemotron 3 Super 120B figures are with FP8 weights expanded to BF16
 | Peak memory | 5.66 GB | 20.07 GB | 19.64 GB | 17.35 GB | 24.88 GB |
 | GSM8K, strict / flexible | n/a | 90.45% / 90.45% | 83.32% / 86.50% | n/a | n/a |
 
-Nemotron 3 Nano 30B and Nemotron 3.5 Lightning 30B hold every routed expert in memory and
-read none from disk while they generate. The 63.42 GB of routed experts of Nemotron 3.5 Super VL 120B and Nemotron 3 Super 120B
+Nemotron 3 Nano 30B and Nemotron 3.5 Lightning 30B hold every routed expert in memory. The 63.42 GB of routed experts of Nemotron 3.5 Super VL 120B and Nemotron 3 Super 120B
 exceed the machine's 38.65 GB of memory. Their expert cache holds 69 of the
 512 experts of each layer, and a selected expert that is not in the cache is
 read from the checkpoint: 1.09 GB and 1.30 GB of expert weights per generated
@@ -315,8 +301,7 @@ number in the response.
 ## Reported performance on other hardware
 
 Figures published by NVIDIA for the same models on GPUs. They are serving
-throughput under concurrent requests, so they are not comparable with the
-single-request figures above.
+throughput under concurrent requests.
 
 Nemotron 3.5 Super VL, from the
 [technical report](https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3.5-Super-and-Lightning-Technical-Report.pdf)

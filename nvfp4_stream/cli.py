@@ -27,7 +27,7 @@ def _parser() -> argparse.ArgumentParser:
         "--verbose",
         action=argparse.BooleanOptionalAction,
         default=False,
-        help="print the run summary and per-run statistics as JSON (default: off)",
+        help="print the run summary and per-run statistics as JSON",
     )
     parser.add_argument(
         "--speed",
@@ -108,15 +108,13 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--round-activations",
         action="store_true",
-        help="round activations to NVFP4 before each NVFP4 matmul "
-        "(default: off, activations stay in their working dtype)",
+        help="round activations to NVFP4 before each NVFP4 matmul",
     )
     parser.add_argument(
         "--fp8-kernels",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="run FP8 weights packed on MLX's FP8 kernel (default); "
-        "--no-fp8-kernels expands them to BF16 while loading",
+        help="--no-fp8-kernels expands FP8 weights to BF16 while loading",
     )
     parser.add_argument(
         "--runs", type=int, default=1, help="generate this many times in one process"

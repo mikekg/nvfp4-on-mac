@@ -6,14 +6,14 @@ Nemotron-H checkpoints combine Mamba and attention sequence-mixing layers with
 dense or mixture-of-experts (MoE) feed-forward layers. In an MoE model, most
 of the weight bytes are in expert feed-forward networks. Each MoE layer has
 many experts, but a router selects only the top-K experts needed for each
-token. The other experts do no work for that token.
+token.
 
 This divides the model into two kinds of data:
 
 - Common weights are needed continuously: embeddings, attention, routers,
   normalization, and output layers. They remain in unified memory.
 - Routed expert weights are needed only when selected. They can be kept in a
-  bounded memory cache and reloaded from the original checkpoint on demand.
+  bounded memory cache and reloaded from the checkpoint on demand.
 
 The KV cache, current activations, and MLX working memory also remain in
 unified memory.
@@ -23,8 +23,8 @@ unified memory.
 Before inference, `ModelOptIndex` reads the checkpoint configuration and
 safetensors headers. It records the file and byte range of every expert tensor
 without loading the tensor data. mlx-lm then loads the common model weights.
-The index validates each layer's expert layout once and records its projection
-formats; loading and computation reuse that metadata.
+The index validates each layer's expert layout and records its projection
+formats.
 
 Each MoE layer receives an `ExpertPool`: a fixed number of memory slots used as
 that layer's expert cache. One slot holds one expert's NVFP4 projection
@@ -37,7 +37,7 @@ Inference then follows this path:
 1. Prefill begins by processing a chunk of prompt tokens.
 2. At each MoE layer, the router selects top-K expert IDs for those tokens.
 3. The layer's pool checks which selected experts are already cached.
-4. Missing experts are read from their original safetensors byte ranges and
+4. Missing experts are read from their safetensors byte ranges and
    copied into cache slots in unified memory.
 5. Router expert IDs are remapped to their current slot IDs.
 6. The NVFP4 expert computation runs from the cached slots.
@@ -63,10 +63,8 @@ A load is classified as:
   be reloaded.
 
 Every miss loads an expert, so `misses = cold_misses + capacity_misses`.
-Knowledge of previously seen experts persists across runs solely to preserve
-that classification. Resetting statistics does not flush the cache.
 
-`ExpertReader` performs the reload directly from the original checkpoint. It
+`ExpertReader` reads experts from the checkpoint. It
 groups nearby tensor ranges into larger reads and uses `--workers` reader
 threads for independent ranges. The fill is synchronous: expert computation
 waits until the selected experts are in their slots.
@@ -84,13 +82,7 @@ checkpoint files are then closed.
 
 The arrays are indexed by expert ID: expert 347 is stored at index 347. When
 the router selects experts 17 and 347, the NVFP4 computation reads indices 17
-and 347 directly. By contrast, a streaming cache might currently store expert
-347 in slot 12 and must look up that mapping first.
-
-This direct resident path avoids copying router IDs from Metal to the host,
-checking the cache, updating the LRU, remapping IDs, evicting experts, or
-reading checkpoint data. Those checks can disrupt the inference hot path even
-when every requested expert is already cached.
+and 347 directly.
 
 `auto` selects resident mode when the checkpoint source bytes fit within 75%
 of physical memory minus 4 GiB; otherwise it selects streaming.
@@ -100,8 +92,7 @@ For checkpoints with routed experts, `--expert-mode resident` and
 ## Dense-only checkpoints
 
 A checkpoint with no routed experts is loaded whole into unified memory and
-runs in resident mode. `--compile` compiles routed-expert computation, so it
-has nothing to compile here; `--compile-model` applies to dense Nemotron-H
+runs in resident mode. `--compile-model` applies to dense Nemotron-H
 checkpoints.
 
 ## FP8 weights
@@ -124,13 +115,11 @@ Resident prefill defaults to 2048 tokens. Streaming prefill defaults to
 `floor(slots_per_layer / top_k)`, limiting the worst-case selected expert set
 to the cache capacity. `--prefill-chunk` overrides either default.
 
-`--compile` compiles only the numerical NVFP4 expert computation. Routing,
-cache management, reloads, remapping, and statistics stay outside the compiled
-function. Cache slots are fixed MLX tensors, so their contents can change
-without rebuilding the compiled function.
+`--compile` compiles the numerical NVFP4 expert computation. Cache slots are
+fixed MLX tensors, so their contents change without recompilation.
 
 `--compile-model` compiles the complete one-token decode step of a Nemotron-H
-model in resident expert mode. It replaces `--compile`. MLX-LM's caches
+model in resident expert mode. MLX-LM's caches
 determine what the compiled step carries:
 
 - Mamba state compiles as it is. MLX-LM keeps the convolution history and SSM
@@ -147,26 +136,21 @@ positions. At the first one-token step the cache state becomes arrays only: the
 key and value buffers and the write position. The compiled step writes the new
 key and value at that position, masks attention to the positions written so
 far, and advances the position, all as array operations, so the same compiled
-program serves every token. The step falls back to the interpreted model for
-prefill and for a batch. When the buffer is full, one interpreted step grows it
+program serves every token. Prefill and batches run interpreted. When the buffer is full, one interpreted step grows it
 by 256 positions and decode is compiled again for the larger buffer.
 
 A compiled step rewrites and attends over the whole buffer for each token, so
-its attention cost follows the buffer capacity, not the number of tokens
-written.
+its attention cost follows the buffer capacity.
 
-Streaming mode cannot use `--compile-model`: its routed MLP copies the router's
-expert IDs to the host to manage the expert cache and read missing experts, and
-that cannot run inside a compiled function. Resident mode has no such step.
+`--compile-model` needs resident mode: the streaming routed MLP copies the
+router's expert IDs to the host to manage the expert cache, which a compiled
+function cannot do.
 
 MLX compilation is lazy. The first inference run includes JIT compilation for
 the shapes it encounters, so its timing contains both compilation and
 execution. Later `--runs` in the same process reuse those compiled programs.
-Running at least twice makes the distinction visible: run 1 reports cold-JIT
-performance, while run 2 reports warmed compiled inference for the same
-shapes. The model and expert pools remain loaded between those runs.
 
-## What MLX-LM provides
+## MLX-LM and the adapter
 
 MLX-LM supplies the model classes (Mamba, attention, routers, normalization,
 shared experts), their caches, the tokenizer and chat template, sampling and
@@ -174,7 +158,7 @@ the generation loop. The loader gets a checkpoint's model class from MLX-LM
 (`_get_classes`) and chains to that class's sanitizer for checkpoint layout
 work: key names, convolution axes and norm offsets.
 
-The adapter adds:
+The adapter supplies:
 
 - The ModelOpt tensor layout. `weight_scale` becomes the NVFP4 block scales,
   `weight_scale_2` the per-tensor `global_scale`, and `input_scale` the
@@ -189,12 +173,8 @@ The adapter adds:
 - The header-only checkpoint index, the range reader and the expert pools that
   make streaming possible.
 
-The loader passes `quantization_config: None` to MLX-LM and applies the
-ModelOpt quantization itself.
-
-`patches/mlx-lm-skip-final-lookahead.patch` is applied to MLX-LM. MLX-LM's
-generation loop computes one token past `--max-tokens` and discards it; in
-streaming mode that step would read experts from disk.
+`patches/mlx-lm-skip-final-lookahead.patch` stops MLX-LM's generation loop
+from computing a token past `--max-tokens`.
 
 ## Reported data
 
@@ -216,34 +196,17 @@ Every run reports:
   a streaming run.
 - `generation_hits`, `generation_misses`, `generation_evictions`, and
   `generation_bytes_read` for a streaming run: the same counters restricted to
-  the single-token steps. MLX-LM runs exactly one single-token step per
-  generated token, each selecting top-K experts in every MoE layer, so these
-  divide by the generated token count without remainder effects from prefill
-  chunks.
-
-Resident mode reports all experts loaded and zero inference-time cache
-activity.
-
-Dense-only runs report zero expert and `ExpertReader` I/O activity.
+  the single-token steps, one per generated token.
 
 ## Scope
 
-The loader supports dense, MoE, and mixed `model_type=nemotron_h` checkpoints,
-plus dense `model_type=llama` and `model_type=qwen2` checkpoints. Metadata may
-declare `NVFP4`, `MIXED_PRECISION`, or `FP8`; routed experts must use the NVFP4 tensor layout.
-`--no-fp8-kernels` expands static FP8 weights to BF16 while loading.
+| Model type | Runs |
+|---|---|
+| `nemotron_h` | dense, MoE and mixed checkpoints |
+| `nemotron_h_omni` (Nemotron 3.5 Super VL) | the language model: `llm_config` and the `language_model.` tensors |
+| `qwen3_5_moe` | the text model; three expert projections with SwiGLU |
+| `llama`, `qwen2` | dense checkpoints |
 
-NVIDIA's `qwen3_5_moe` NVFP4 export is supported for text generation. Its
-three expert projections use SwiGLU and the same cache and disk reader.
-
-A vision-language checkpoint (`model_type=nemotron_h_omni`, Nemotron 3.5 Super
-VL) is supported for text generation. Its language model is a `nemotron_h`
-model whose tensors and quantization entries carry a `language_model.` prefix
-and whose config is the checkpoint's `llm_config`. The index drops the prefix
-and every tensor outside it, so the loader, the expert cache and the disk
-reader see a `nemotron_h` checkpoint. The vision tower and projector stay on
-disk.
-
-`--round-activations` rounds activations for modules whose metadata is
-`NVFP4`. A `W4A16_NVFP4` layer may leave `input_scale` out; the metadata names
-each expert projection or a layer's experts as one entry.
+Quantization metadata is `NVFP4`, `MIXED_PRECISION` or `FP8`; routed experts
+use the NVFP4 tensor layout. `--round-activations` rounds activations for
+modules whose metadata is `NVFP4`.
