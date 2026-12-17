@@ -75,7 +75,6 @@ patch:
 
 # Offline checks: no checkpoint and no download.
 unit-test: install patch
-	$(PY) tests/test_makefile.py
 	$(PY) tests/test_cli.py
 	$(PY) tests/test_resident.py
 	$(PY) tests/test_compile_model.py

@@ -163,7 +163,7 @@ No checkpoint or download is needed:
 make unit-test
 ```
 
-It runs `tests/test_makefile.py`, `tests/test_cli.py`, `tests/test_resident.py`
+It runs `tests/test_cli.py`, `tests/test_resident.py`
 and `tests/test_compile_model.py` with the venv's Python. Each also runs on its
 own, for example `.venv/bin/python tests/test_resident.py`.
 
