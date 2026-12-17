@@ -22,7 +22,7 @@ figures are the median over the first runs, which start with an empty cache.
 
 GB is 10^9 bytes and MB is 10^6 bytes. tok/sec is tokens per second. An
 expert is one routed expert of one layer: its two projection matrices (NVFP4
-weights and scales, or IQ2_XXS blocks in Bolt). Top-k is the number of experts
+weights and scales, or IQ2_XXS blocks in Nemotron 3.5 Bolt). Top-k is the number of experts
 the router selects per token in each MoE layer. B is 10^9 parameters.
 
 Expert weights read from disk are the bytes of routed-expert weights the
@@ -90,9 +90,9 @@ All 2,944 experts (16.52 GB) are loaded once at startup.
 
 ## Nemotron 3.5 Bolt 74B: all experts in memory
 
-`nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB`, resident expert mode. Bolt is a
+`nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB`, resident expert mode. Nemotron 3.5 Bolt is a
 vision-language model. The adapter runs its language model. The vision tower
-and projector stay in the checkpoint and take no memory. Bolt's routed experts
+and projector stay in the checkpoint and take no memory. Nemotron 3.5 Bolt's routed experts
 are IQ2_XXS and run on the imported Metal kernels, so expert compiled mode does
 not apply and this model has two modes. In eager mode each MoE and Mamba block
 runs its one-token step as one compiled function on the imported fused
@@ -301,7 +301,7 @@ tokens and 500 generated tokens.
 
 Eager mode. Parameters and bytes are those of the model the adapter runs.
 
-|  | Nano 30B | Bolt 74B | Super VL 120B | Super 120B |
+|  | Nemotron 3 Nano 30B | Nemotron 3.5 Bolt 74B | Nemotron 3.5 Super VL 120B | Nemotron 3 Super 120B |
 |---|---|---|---|---|
 | Parameters | 31.58 B | 74.04 B | 120.67 B | 120.67 B |
 | Bytes of those parameters | 19.34 GB | 22.39 GB | 71.53 GB | 74.41 GB |
@@ -316,18 +316,18 @@ Eager mode. Parameters and bytes are those of the model the adapter runs.
 | Peak memory | 20.07 GB | 23.22 GB | 17.35 GB | 24.88 GB |
 | GSM8K, strict / flexible | 90.45% / 90.45% | 91.43% / 92.42% | n/a | n/a |
 
-Bolt stores a parameter in 2.42 bits, Nano 30B in 4.90 bits, Super VL 120B in
-4.74 bits and Super 120B in 4.93 bits. Bolt has 2.34 times the parameters of
-Nano 30B in 1.16 times the bytes.
+Nemotron 3.5 Bolt stores a parameter in 2.42 bits, Nemotron 3 Nano 30B in 4.90 bits, Nemotron 3.5 Super VL 120B in
+4.74 bits and Nemotron 3 Super 120B in 4.93 bits. Nemotron 3.5 Bolt has 2.34 times the parameters of
+Nemotron 3 Nano 30B in 1.16 times the bytes.
 
-Bolt was compressed from Nemotron 3.5 Super VL 120B. Against that parent, Bolt
+Nemotron 3.5 Bolt was compressed from Nemotron 3.5 Super VL 120B. Against that parent, Nemotron 3.5 Bolt
 has 61% of the parameters in 31% of the bytes, uses 75% as many
 parameters per generated token, and generates 9.0 times as many tokens per
-second on this machine. It generates 11.8 times as many as Super 120B and 55%
-as many as Nano 30B.
+second on this machine. It generates 11.8 times as many as Nemotron 3 Super 120B and 55%
+as many as Nemotron 3 Nano 30B.
 
-Nano 30B and Bolt hold every routed expert in memory and read none from disk
-while they generate. The 63.42 GB of routed experts of Super VL 120B and Super 120B
+Nemotron 3 Nano 30B and Nemotron 3.5 Bolt hold every routed expert in memory and read none from disk
+while they generate. The 63.42 GB of routed experts of Nemotron 3.5 Super VL 120B and Nemotron 3 Super 120B
 exceed the machine's 38.65 GB of memory. Their expert cache holds 69 of the
 512 experts of each layer, and a selected expert that is not in the cache is
 read from the checkpoint: 1.09 GB and 1.30 GB of expert weights per generated

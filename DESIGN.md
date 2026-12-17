@@ -111,7 +111,7 @@ single value. `--no-fp8-kernels` expands every FP8 tensor.
 
 ## Nemotron 3.5 Bolt
 
-Bolt's checkpoint is a vision-language wrapper (`model_type=nemotron_h_omni`)
+Nemotron 3.5 Bolt's checkpoint is a vision-language wrapper (`model_type=nemotron_h_omni`)
 around a Nemotron-H language model whose MoE layers each have their own expert
 count and width (`block_configs`). The loader builds MLX-LM's Nemotron-H model
 from the language config, takes the `language_model.` tensors, and gives every
@@ -149,7 +149,7 @@ MLX-LM's cache. Every other call (a prompt, a batch, a masked step, the first
 step of an empty cache) goes to MLX-LM's block, which computes the same
 function with the same layers. The attention blocks are MLX-LM's.
 
-The fused MoE kernel reads the router matrix as BF16, so Bolt keeps the router
+The fused MoE kernel reads the router matrix as BF16, so Nemotron 3.5 Bolt keeps the router
 in the checkpoint's BF16; the FP32 router cast of the other Nemotron
 checkpoints is not applied.
 
