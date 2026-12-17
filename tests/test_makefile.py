@@ -11,7 +11,9 @@ def run():
     install = subprocess.check_output(
         ["make", "-n", "install"], cwd=repo, text=True,
     )
-    assert 'install -q "mlx>=0.32.3"' in install
+    # The MLX release is a dependency of the package, and pip applies it.
+    assert '"mlx>=0.32.3"' in (repo / "pyproject.toml").read_text()
+    assert "install -q -e .\n" in install and "--no-deps" not in install
     assert "mlx.git@main" not in install
     assert "install -q -e mlx-lm\n" in install
     assert "hf download" not in install

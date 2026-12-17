@@ -59,9 +59,8 @@ install: $(VENV)/bin/python3
 		git clone https://github.com/ml-explore/mlx-lm.git $(MLX_LM_DIR) && \
 		{ [ -z "$(MLX_LM_REF)" ] || git -C $(MLX_LM_DIR) checkout -q $(MLX_LM_REF); }; \
 	fi
-	$(PIP) install -q "mlx>=0.32.3"
 	$(PIP) install -q -e $(MLX_LM_DIR)
-	$(PIP) install -q -e . --no-deps
+	$(PIP) install -q -e .
 
 patch:
 	@patch="$(abspath patches/mlx-lm-skip-final-lookahead.patch)"; \

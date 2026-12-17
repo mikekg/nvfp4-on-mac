@@ -561,14 +561,6 @@ def load_streaming_model(
     from mlx_lm import load
     from mlx_lm.utils import _get_classes
 
-    if mx.default_device() == mx.gpu and "global_scale" not in (
-        mx.gather_qmm.__doc__ or ""
-    ):
-        raise RuntimeError(
-            "this runtime requires MLX PR #4458: gather_qmm has no "
-            "per-expert global_scale argument"
-        )
-
     model_dir = index.model_dir
     # MLX-LM resolves the model class itself, so its module layout can change.
     # A vision-language checkpoint: MLX-LM builds its language model.

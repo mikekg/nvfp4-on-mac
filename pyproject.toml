@@ -10,7 +10,7 @@ name = "nvfp4-stream"
 version = "0.1.0"
 description = "Direct ModelOpt-layout NVFP4 inference on Apple Silicon"
 requires-python = ">=3.11"
-dependencies = ["numpy>=1.26"]
+dependencies = ["numpy>=1.26", "mlx>=0.32.3"]
 
 [project.scripts]
 nvfp4-stream = "nvfp4_stream.cli:main"
