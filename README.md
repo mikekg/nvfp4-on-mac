@@ -48,7 +48,7 @@ make test
 
 `make test` installs MLX, mlx-lm and the adapter, downloads the checkpoint,
 runs the offline checks and asks the model for the capital of Austria. The
-default checkpoint is Nemotron 3 Super 120B. To run another one, or one that
+default checkpoint is Nemotron 3.5 Lightning 30B. To run another one, or one that
 is already on disk:
 
 ```sh
@@ -60,7 +60,7 @@ make test MODEL_DIR=~/models/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4
 
 ```sh
 .venv/bin/nvfp4-stream \
-  --model models/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4 \
+  --model models/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4 \
   --prompt "Write a 500-word essay about the beauty of Austria and its capital city." \
   --max-tokens 500 --speed
 ```
@@ -129,7 +129,7 @@ continues a run that stopped.
 
 | Variable | Does |
 |---|---|
-| `MODEL_ID` | Hugging Face repository to download; default Nemotron 3 Super 120B |
+| `MODEL_ID` | Hugging Face repository to download; default Nemotron 3.5 Lightning 30B |
 | `MODEL_DIR` | Checkpoint directory to run; default `models/<name of MODEL_ID>` |
 | `MLX_LM_REF` | mlx-lm commit, tag or branch to clone |
 | `ROUND_ACTIVATIONS` | `1` passes `--round-activations` |
