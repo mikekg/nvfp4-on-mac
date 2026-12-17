@@ -22,8 +22,8 @@ RUN        := $(VENV)/bin/nvfp4-stream --verbose $(if $(ROUND_ACTIVATIONS),--rou
 	$(if $(NO_FP8_KERNELS),--no-fp8-kernels)
 
 MLX_LM_DIR := mlx-lm
-# A fresh clone uses mlx-lm main. MLX_LM_REF=<commit, tag or branch> selects
-# another revision. An existing clone is left as it is.
+# MLX_LM_REF=<commit, tag or branch> selects the mlx-lm revision of a fresh
+# clone (default: main).
 MLX_LM_REF ?=
 EXPERT_BUDGET_GIB := 8
 RERUN_COMPILED ?= 2
@@ -42,8 +42,7 @@ READY := install patch $(MODEL_DIR)/config.json
 	test-compile-model run run-compile run-compile-model all metal-bench \
 	cpu-bench gsm8k clean
 
-# `download` is the real fetch step; `model` is an alias so `make model`
-# and `make download` both do the same thing.
+# `make model` is an alias of `make download`.
 download: $(VENV)/bin/python3
 	@mkdir -p $(dir $(MODEL_DIR))
 	$(VENV)/bin/hf download $(MODEL_ID) --local-dir $(MODEL_DIR)

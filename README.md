@@ -18,23 +18,18 @@ version.
 
 ## What this is
 
-`nvfp4_stream` reads Hugging Face safetensors directly for Nemotron-H and dense
-Llama and Qwen2 checkpoints. It keeps NVFP4 and FP8 packed, and loads BF16
-unchanged. It is not restricted to one specific model size.
-NVIDIA's Qwen3.6-35B-A3B-NVFP4 export (`qwen3_5_moe`) uses the same expert
-cache with SwiGLU and W4A16 computation; this adapter runs its text model.
-NVIDIA's Nemotron 3.5 Super VL NVFP4 checkpoint (`nemotron_h_omni`) is a
-vision-language model; this adapter runs its language model the same way as
-Nemotron 3 Super 120B, and the vision tower stays on disk.
-NVIDIA's Nemotron 3.5 Lightning 30B NVFP4 checkpoint (`nemotron_h`) runs the
-same way as Nemotron 3 Nano 30B; its NVFP4 layers are W4A16 and carry no activation scale.
-When the checkpoint fits in unified memory, all experts are loaded before
-generation; larger models use an SSD-backed expert cache (Nemotron 3 Super 120B has 63 GB
-of routed experts). No model file is rewritten, no weight is requantized. It
-runs on the MLX Metal kernel's per-expert NVFP4 `global_scale` support from
-[ml-explore/mlx#4458](https://github.com/ml-explore/mlx/pull/4458), included in
-MLX 0.32.3. `make install` installs a release wheel. See [DESIGN.md](DESIGN.md)
-for the loader, resident mode, and streaming expert-cache design, and
+`nvfp4_stream` runs ModelOpt checkpoints from Hugging Face on Apple Silicon
+with MLX:
+
+- Nemotron 3 Super 120B and Nemotron 3.5 Super VL 120B (its language model)
+- Nemotron 3 Nano 30B, Nemotron 3.5 Lightning 30B and Nemotron 3 Nano 4B (FP8)
+- Qwen3.6-35B-A3B-NVFP4 (its text model)
+- Llama 3.1 8B in NVFP4, FP8 and BF16, and Qwen2.5
+
+A checkpoint that fits in unified memory is loaded whole. A larger one keeps
+its routed experts on the SSD and holds the most recently used ones in a
+memory cache; Nemotron 3 Super 120B has 63 GB of routed experts. See
+[DESIGN.md](DESIGN.md) for the loader and the expert cache, and
 [PERFORMANCE.md](PERFORMANCE.md) for measured speed, memory and expert-cache
 statistics.
 
@@ -64,15 +59,14 @@ variable, so another NVFP4 checkpoint works the same way:
 MODEL_ID=nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4 make all
 ```
 
-Dense Llama checkpoints use the same resident path:
+A dense Llama checkpoint:
 
 ```sh
 MODEL_ID=nvidia/Llama-3.1-8B-Instruct-NVFP4 make all
 ```
 
-Nemotron 3 Nano 30B is also `model_type: nemotron_h`, so the adapter reads its expert
-layout the same way it reads Nemotron 3 Super's. On the tested 36 GB M3 Pro it runs fully
-resident, using 20.07 GB peak memory and generating at 39.66 tokens/second.
+On the tested 36 GB M3 Pro, Nemotron 3 Nano 30B runs with all experts in
+memory, peaks at 20.07 GB and generates 39.66 tokens/second.
 
 `make all` installs MLX, mlx-lm and the adapter, applies the mlx-lm
 final-lookahead patch, downloads the selected checkpoint if `MODEL_DIR` does
@@ -87,23 +81,20 @@ make test MODEL_DIR=~/models/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4
 
 ### mlx-lm version
 
-The adapter runs on current mlx-lm. `make install` clones mlx-lm `main`; it was
-tested with mlx-lm `3c5fda5` (2026-12-01, 0.32.3.dev) and MLX 0.32.5. To use
-another revision, pass a commit, tag or branch when the clone is first made:
+`make install` clones mlx-lm `main`. `MLX_LM_REF` selects a commit, tag or
+branch for a fresh clone:
 
 ```sh
 make install MLX_LM_REF=3c5fda5
 ```
 
-An existing `mlx-lm/` clone is left as it is; update it with `git -C mlx-lm
-pull`. mlx-lm needs Python 3.11 or later.
+The measurements used mlx-lm `3c5fda5` and MLX 0.32.5.
 
 To run the benchmarks on their own:
 
 ```sh
 make metal-bench   # 500-token essay, Metal (GPU) backend
-make cpu-bench     # short capital-of-Austria prompt, CPU-only backend (CPU
-                   # dequant is slow enough that a 500-token essay isn't practical)
+make cpu-bench     # short capital-of-Austria prompt, CPU-only backend
 ```
 
 Both print the run's stats block (tokens/sec, peak memory, load time) after
@@ -111,29 +102,24 @@ generation.
 
 ## Activation rounding
 
-By default only the weights are NVFP4: activations stay in their working dtype
-(bf16/fp16) and are multiplied against the packed 4-bit weights. To also round
-activations to NVFP4 before each NVFP4 matmul, which matches NVFP4 activation
-numerics, pass `--round-activations`, or `ROUND_ACTIVATIONS=1` to any make
-target:
+`--round-activations`, or `ROUND_ACTIVATIONS=1` with any make target, rounds
+activations to NVFP4 before each NVFP4 matmul:
 
 ```sh
 make test                         # weights NVFP4, activations unrounded (default)
 make test ROUND_ACTIVATIONS=1     # activations rounded to NVFP4
 ```
 
-Rounding only applies to modules whose checkpoint metadata is `NVFP4`.
-`W4A16_NVFP4` modules never round. Rounding adds a quantize and dequantize pass
-and gives no speedup on Metal. The run summary records `round_activations`.
+Rounding applies to modules whose checkpoint metadata is `NVFP4`. It adds a
+quantize and dequantize pass. The run summary records `round_activations`.
 
 ## FP8 weights
 
-FP8 weights stay packed at one byte per weight and run on MLX's FP8 (`mxfp8`)
-matmul kernel. `--no-fp8-kernels`, or `NO_FP8_KERNELS=1` with any make target,
-expands them to BF16 while loading instead, at two bytes per weight:
+FP8 weights run on MLX's FP8 (`mxfp8`) matmul kernel. `--no-fp8-kernels`, or
+`NO_FP8_KERNELS=1` with any make target, expands them to BF16 while loading:
 
 ```sh
-make test                      # FP8 weights packed (default)
+make test                      # FP8 weights on the FP8 kernel (default)
 make test NO_FP8_KERNELS=1     # FP8 weights expanded to BF16
 ```
 
@@ -169,9 +155,8 @@ is the five-shot definition from
 (`nvfp4_stream/tasks/gsm8k.yaml`): greedy decoding, up to 512 generated tokens,
 the answer on the last line as `#### <number>`. Thinking is off. Questions run
 one at a time. `ROUND_ACTIVATIONS=1` and `NO_FP8_KERNELS=1` apply as in the
-other targets. A model with all experts in memory takes the prompt 512 tokens
-at a time here, against 2,048 in `nvfp4-stream`; `nvfp4-eval --prefill-chunk`
-changes it. Scores are in
+other targets. `nvfp4-eval --prefill-chunk` sets the prompt tokens per step
+(default 512 with all experts in memory). Scores are in
 [PERFORMANCE.md](PERFORMANCE.md#the-models-side-by-side).
 
 It prints strict and flexible exact match and writes
@@ -201,7 +186,7 @@ own, for example `.venv/bin/python tests/test_resident.py`. `make gsm8k` runs
 ## Calling the CLI directly
 
 The Makefile targets are thin wrappers around one command,
-`nvfp4-stream`. There's no separate benchmark mode. Every run streams
+`nvfp4-stream`. Every run streams
 generated text to stdout as it's produced. `--speed` adds one line with
 prompt and generation tok/sec; `--verbose` prints a JSON stats block
 (prompt/generation tok/sec, peak memory, load and total time):
@@ -242,8 +227,8 @@ Options:
 | `--mlx-cache-gib GIB` | MLX cache limit; default `0.5` GiB |
 | `--compile` | Compile NVFP4 expert compute with MLX |
 | `--compile-model` | Compile the complete decode step with MLX. Nemotron-H in resident expert mode only; replaces `--compile` |
-| `--round-activations` | Round activations to NVFP4 before each NVFP4 matmul. Off by default: activations stay in their working dtype and only the weights are NVFP4 |
-| `--fp8-kernels`, `--no-fp8-kernels` | Run FP8 weights packed on MLX's FP8 kernel (default), or expand them to BF16 while loading |
+| `--round-activations` | Round activations to NVFP4 before each NVFP4 matmul |
+| `--fp8-kernels`, `--no-fp8-kernels` | Run FP8 weights on MLX's FP8 kernel (default), or expand them to BF16 while loading |
 | `--runs N` | Sequential runs sharing one loaded model and expert cache; default `1` |
 
 ## Makefile targets
@@ -251,7 +236,7 @@ Options:
 | Target | Does |
 |---|---|
 | `make download` / `make model` | Downloads `MODEL_ID` from Hugging Face into `MODEL_DIR` |
-| `make install` | Creates a venv and installs release MLX, mlx-lm `main`, and this adapter |
+| `make install` | Creates a venv and installs MLX, mlx-lm `main`, and this adapter |
 | `make patch` | Applies the mlx-lm final-lookahead patch |
 | `make unit-test` | Runs the offline tests; no checkpoint needed |
 | `make test` | Asks the model for the capital of Austria |

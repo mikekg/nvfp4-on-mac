@@ -16,8 +16,7 @@ This divides the model into two kinds of data:
   bounded memory cache and reloaded from the original checkpoint on demand.
 
 The KV cache, current activations, and MLX working memory also remain in
-unified memory. Streaming reduces expert-weight residency; it does not remove
-those other memory costs.
+unified memory.
 
 ## Streaming inference flow
 
@@ -70,8 +69,7 @@ that classification. Resetting statistics does not flush the cache.
 `ExpertReader` performs the reload directly from the original checkpoint. It
 groups nearby tensor ranges into larger reads and uses `--workers` reader
 threads for independent ranges. The fill is synchronous: expert computation
-waits until the selected experts are in their slots. There is currently no
-prefetch or overlap between file I/O and expert computation.
+waits until the selected experts are in their slots.
 
 `--expert-budget-gib` is the total expert-cache budget across all MoE layers.
 It determines one common slot count per layer, and must provide at least top-K
@@ -101,15 +99,10 @@ For checkpoints with routed experts, `--expert-mode resident` and
 
 ## Dense-only checkpoints
 
-A Nemotron-H or Llama checkpoint with no routed experts has nothing to cache or
-stream. All weights are loaded into unified memory, so the runtime reports
-resident mode and builds no `ExpertPool` objects. The loader keeps NVFP4 and
-FP8 weights packed and leaves BF16 weights unchanged.
-
-Expert-cache budgets, workers, and statistics have no work to perform for a
-dense-only checkpoint. `--compile` compiles only routed-expert computation, so
-dense-only runs report it as disabled. `--compile-model` applies to dense
-Nemotron-H checkpoints as well.
+A checkpoint with no routed experts is loaded whole into unified memory and
+runs in resident mode. `--compile` compiles routed-expert computation, so it
+has nothing to compile here; `--compile-model` applies to dense Nemotron-H
+checkpoints.
 
 ## FP8 weights
 
@@ -137,8 +130,8 @@ function. Cache slots are fixed MLX tensors, so their contents can change
 without rebuilding the compiled function.
 
 `--compile-model` compiles the complete one-token decode step of a Nemotron-H
-model in resident expert mode. It replaces `--compile`. Two properties of the
-stock model decide what it has to change:
+model in resident expert mode. It replaces `--compile`. MLX-LM's caches
+determine what the compiled step carries:
 
 - Mamba state compiles as it is. MLX-LM keeps the convolution history and SSM
   state as arrays in a list, and a compiled step that registers those lists as
@@ -175,39 +168,33 @@ shapes. The model and expert pools remain loaded between those runs.
 
 ## What MLX-LM provides
 
-The adapter runs on unmodified MLX-LM model code. MLX-LM supplies the model
-classes (Mamba, attention, routers, normalization, shared experts), their
-caches, the tokenizer and chat template, sampling and the generation loop. The
-loader asks MLX-LM for the model class of a checkpoint (`_get_classes`), so it
-does not depend on where MLX-LM keeps a model's modules, and it chains to that
-class's own sanitizer for checkpoint layout work: key names, convolution axes,
-norm offsets and heads the model does not run.
+MLX-LM supplies the model classes (Mamba, attention, routers, normalization,
+shared experts), their caches, the tokenizer and chat template, sampling and
+the generation loop. The loader gets a checkpoint's model class from MLX-LM
+(`_get_classes`) and chains to that class's sanitizer for checkpoint layout
+work: key names, convolution axes and norm offsets.
 
-The adapter adds what MLX-LM does not have for these checkpoints:
+The adapter adds:
 
 - The ModelOpt tensor layout. `weight_scale` becomes the NVFP4 block scales,
   `weight_scale_2` the per-tensor `global_scale`, and `input_scale` the
-  optional activation scale. MLX-LM maps this layout for some model families,
-  not for Llama, Nemotron-H or Qwen3.5/3.6.
-- A dense NVFP4 linear with a per-tensor scale. MLX's `QuantizedLinear` has no
-  `global_scale`; the adapter runs a static weight as a one-entry
+  optional activation scale.
+- A dense NVFP4 linear with a per-tensor scale, run as a one-entry
   `gather_qmm` bank.
-- Mixed precision per module from `hf_quant_config.json`: NVFP4 packed, FP8
-  packed, BF16 unchanged, and W4A4 against W4A16 for `--round-activations`.
+- Mixed precision per module from `hf_quant_config.json`: NVFP4, FP8 and BF16
+  weights, and W4A4 or W4A16 for `--round-activations`.
 - ModelOpt FP8 on MLX's `mxfp8` kernel. See [FP8 weights](#fp8-weights).
 - CPU execution. `gather_qmm` accepts `global_scale` on Metal only, so on the
   CPU the adapter applies the scale after the matmul.
 - The header-only checkpoint index, the range reader and the expert pools that
   make streaming possible.
 
-The loader passes `quantization_config: None` to MLX-LM. MLX-LM otherwise
-applies its own quantization handling to these checkpoints and stops, either on
-the `hf_quant_config.json` layout (`KeyError: 'quant_method'`) or on
-`MIXED_PRECISION`.
+The loader passes `quantization_config: None` to MLX-LM and applies the
+ModelOpt quantization itself.
 
-One small patch to MLX-LM remains, `patches/mlx-lm-skip-final-lookahead.patch`.
-MLX-LM's generation loop computes one token past `--max-tokens` and discards
-it; in streaming mode that extra step reads experts from disk for nothing.
+`patches/mlx-lm-skip-final-lookahead.patch` is applied to MLX-LM. MLX-LM's
+generation loop computes one token past `--max-tokens` and discards it; in
+streaming mode that step would read experts from disk.
 
 ## Reported data
 
@@ -235,21 +222,16 @@ Every run reports:
   chunks.
 
 Resident mode reports all experts loaded and zero inference-time cache
-activity. It omits `unique_experts_accessed` because resident inference does
-not copy router results to the host merely to collect statistics.
+activity.
 
-Dense-only runs report zero expert and `ExpertReader` I/O activity because
-neither subsystem exists; those zeros do not mean the checkpoint was not
-loaded.
+Dense-only runs report zero expert and `ExpertReader` I/O activity.
 
 ## Scope
 
 The loader supports dense, MoE, and mixed `model_type=nemotron_h` checkpoints,
 plus dense `model_type=llama` and `model_type=qwen2` checkpoints. Metadata may
 declare `NVFP4`, `MIXED_PRECISION`, or `FP8`; routed experts must use the NVFP4 tensor layout.
-Static FP8 weights stay packed, or are expanded to BF16 once while loading
-with `--no-fp8-kernels`, and BF16 weights retain their checkpoint dtype. The
-loader reads checkpoint shards in place and never rewrites the checkpoint.
+`--no-fp8-kernels` expands static FP8 weights to BF16 while loading.
 
 NVIDIA's `qwen3_5_moe` NVFP4 export is supported for text generation. Its
 three expert projections use SwiGLU and the same cache and disk reader.
@@ -262,10 +244,6 @@ and every tensor outside it, so the loader, the expert cache and the disk
 reader see a `nemotron_h` checkpoint. The vision tower and projector stay on
 disk.
 
-Activation rounding is off by default; `--round-activations` enables it for
-modules whose metadata is `NVFP4`. Per-module `W4A16_NVFP4` metadata never
-rounds activations, with or without the flag, and weights stay packed. A
-`W4A16_NVFP4` layer may leave `input_scale` out, as the layers of Nemotron 3.5
-Lightning do; the metadata names each expert projection or a layer's experts
-as one entry. Qwen's attention, recurrent state, shared experts, and checkpoint
-sanitization use MLX-LM.
+`--round-activations` rounds activations for modules whose metadata is
+`NVFP4`. A `W4A16_NVFP4` layer may leave `input_scale` out; the metadata names
+each expert projection or a layer's experts as one entry.

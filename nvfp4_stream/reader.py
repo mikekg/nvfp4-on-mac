@@ -103,7 +103,7 @@ class ExpertReader:
 
     @staticmethod
     def _scales_np(raw: memoryview, loc: TensorLoc) -> np.ndarray:
-        """Expose an NVFP4 block-scale payload as an unchanged U8 view."""
+        """Expose an NVFP4 block-scale payload as a U8 view."""
         return np.frombuffer(raw, dtype=np.uint8).reshape(loc.shape)
 
     @staticmethod

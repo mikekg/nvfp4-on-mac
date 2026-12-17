@@ -43,7 +43,7 @@ NVFP4_SCALE_DENOM = 6.0 * 448.0
 
 @dataclass(frozen=True)
 class TensorLoc:
-    """Locate one tensor payload inside an unchanged safetensors shard."""
+    """Locate one tensor payload inside a safetensors shard."""
     path: str
     start: int
     nbytes: int
@@ -96,10 +96,7 @@ def _qwen_metadata_key(prefix: str) -> str:
 
 @dataclass(frozen=True)
 class Family:
-    """What differs between the model families the adapter runs.
-
-    The rest of the adapter reads these fields and never asks for a model type.
-    """
+    """What differs between the model families the adapter runs."""
     # Returns the layer count and the layers that hold routed experts.
     layers: Callable[[dict], tuple[int, tuple[int, ...]]]
     # The key in config.json that holds the language model's config; "" is
