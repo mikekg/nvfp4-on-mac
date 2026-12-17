@@ -46,15 +46,10 @@ cd nvfp4-on-mac
 make test
 ```
 
-`make test` installs MLX, mlx-lm and the adapter, downloads the checkpoint,
-runs the offline checks and asks the model for the capital of Austria. The
-default checkpoint is Nemotron 3.5 Lightning 30B. To run another one, or one that
-is already on disk:
-
-```sh
-make test MODEL_ID=nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4
-make test MODEL_DIR=~/models/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4
-```
+`make test` installs MLX, mlx-lm and the adapter, downloads Nemotron 3.5
+Lightning 30B, runs the offline checks and asks the model for the capital of
+Austria. `MODEL_ID=<Hugging Face repository>` or `MODEL_DIR=<directory>`
+selects another checkpoint.
 
 ## Command line
 
