@@ -88,6 +88,30 @@ The first run of a process:
 
 All 2,944 experts (16.52 GB) are loaded once at startup.
 
+## Nemotron 3.5 Lightning 30B: all experts in memory
+
+`nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4`, resident expert mode.
+The checkpoint's multi-token-prediction head (2.67 GB) is not loaded.
+
+| Model |  |
+|---|---|
+| Checkpoint | 21.56 GB |
+| Routed experts | 16.52 GB (77% of the checkpoint) |
+| MoE layers | 23 |
+| Experts per layer | 128 |
+| Experts in the model | 2,944, 5.61 MB each |
+| Top-k | 6 of 128 per layer (4.7%) |
+
+| Mode | Generation, median of 6 runs | Generation, lowest to highest | Prompt, median | Peak memory | Load time |
+|---|---|---|---|---|---|
+| Eager | 41.47 tok/sec | 39.44 to 42.20 tok/sec | 106.51 tok/sec | 19.64 GB | 7.8 sec |
+| Expert compiled | 41.22 tok/sec | 40.69 to 42.40 tok/sec | 109.47 tok/sec | 19.64 GB | 7.6 sec |
+| Full compiled | 42.02 tok/sec | 41.70 to 43.04 tok/sec | 103.03 tok/sec | 19.64 GB | 7.6 sec |
+
+All 27 runs generated the same text. The routed experts have the layout of
+Nemotron 3 Nano 30B: each generated token selects 138 experts, 0.77 GB of
+expert weights, and none is read from disk.
+
 ## Nemotron 3.5 Bolt 74B: all experts in memory
 
 `nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB`, resident expert mode. Nemotron 3.5 Bolt is a
@@ -301,20 +325,21 @@ tokens and 500 generated tokens.
 
 Eager mode. Parameters and bytes are those of the model the adapter runs.
 
-|  | Nemotron 3 Nano 30B | Nemotron 3.5 Bolt 74B | Nemotron 3.5 Super VL 120B | Nemotron 3 Super 120B |
-|---|---|---|---|---|
-| Parameters | 31.58 B | 74.04 B | 120.67 B | 120.67 B |
-| Bytes of those parameters | 19.34 GB | 22.39 GB | 71.53 GB | 74.41 GB |
-| Bits per parameter | 4.90 | 2.42 | 4.74 | 4.93 |
-| Routed-expert format | NVFP4 | IQ2_XXS | NVFP4 | NVFP4 |
-| Routed experts | 16.52 GB | 17.05 GB | 63.42 GB | 63.42 GB |
-| Routed experts in memory | all | all | 8.55 GB (13.5%) | 8.55 GB (13.5%) |
-| Parameters used per generated token | 3.58 B | 9.59 B | 12.77 B | 12.77 B |
-| Selected expert weights per generated token | 0.77 GB | 0.44 GB | 2.73 GB | 2.73 GB |
-| Expert weights read from disk per generated token | 0 GB | 0 GB | 1.09 GB | 1.30 GB |
-| Generation | 39.66 tok/sec | 21.66 tok/sec | 2.42 tok/sec | 1.84 tok/sec |
-| Peak memory | 20.07 GB | 23.22 GB | 17.35 GB | 24.88 GB |
-| GSM8K, strict / flexible | 90.45% / 90.45% | 91.43% / 92.42% | n/a | n/a |
+|  | Nemotron 3 Nano 4B (FP8) | Nemotron 3 Nano 30B | Nemotron 3.5 Lightning 30B | Nemotron 3.5 Bolt 74B | Nemotron 3.5 Super VL 120B | Nemotron 3 Super 120B |
+|---|---|---|---|---|---|---|
+| Parameters | 3.97 B | 31.58 B | 31.58 B | 74.04 B | 120.67 B | 120.67 B |
+| Bytes of those parameters | 5.27 GB | 19.34 GB | 18.89 GB | 22.39 GB | 71.53 GB | 74.41 GB |
+| Bits per parameter | 10.60 | 4.90 | 4.79 | 2.42 | 4.74 | 4.93 |
+| Routed-expert format | n/a | NVFP4 | NVFP4 | IQ2_XXS | NVFP4 | NVFP4 |
+| Routed experts | none | 16.52 GB | 16.52 GB | 17.05 GB | 63.42 GB | 63.42 GB |
+| Routed experts in memory | n/a | all | all | all | 8.55 GB (13.5%) | 8.55 GB (13.5%) |
+| Parameters used per generated token | 3.97 B | 3.58 B | 3.58 B | 9.59 B | 12.77 B | 12.77 B |
+| Selected expert weights per generated token | n/a | 0.77 GB | 0.77 GB | 0.44 GB | 2.73 GB | 2.73 GB |
+| Expert weights read from disk per generated token | 0 GB | 0 GB | 0 GB | 0 GB | 1.09 GB | 1.30 GB |
+| Generation | 25.19 tok/sec | 39.66 tok/sec | 41.47 tok/sec | 21.66 tok/sec | 2.42 tok/sec | 1.84 tok/sec |
+| Prompt | 199.98 tok/sec | 95.74 tok/sec | 106.51 tok/sec | 48.37 tok/sec | 2.59 tok/sec | 2.49 tok/sec |
+| Peak memory | 5.66 GB | 20.07 GB | 19.64 GB | 23.22 GB | 17.35 GB | 24.88 GB |
+| GSM8K, strict / flexible | n/a | 90.45% / 90.45% | 83.32% / 86.50% | 91.43% / 92.42% | n/a | n/a |
 
 Nemotron 3.5 Bolt stores a parameter in 2.42 bits, Nemotron 3 Nano 30B in 4.90 bits, Nemotron 3.5 Super VL 120B in
 4.74 bits and Nemotron 3 Super 120B in 4.93 bits. Nemotron 3.5 Bolt has 2.34 times the parameters of
@@ -326,8 +351,8 @@ parameters per generated token, and generates 9.0 times as many tokens per
 second on this machine. It generates 11.8 times as many as Nemotron 3 Super 120B and 55%
 as many as Nemotron 3 Nano 30B.
 
-Nemotron 3 Nano 30B and Nemotron 3.5 Bolt hold every routed expert in memory and read none from disk
-while they generate. The 63.42 GB of routed experts of Nemotron 3.5 Super VL 120B and Nemotron 3 Super 120B
+Nemotron 3 Nano 30B, Nemotron 3.5 Lightning 30B and Nemotron 3.5 Bolt hold every routed expert in
+memory and read none from disk while they generate. The 63.42 GB of routed experts of Nemotron 3.5 Super VL 120B and Nemotron 3 Super 120B
 exceed the machine's 38.65 GB of memory. Their expert cache holds 69 of the
 512 experts of each layer, and a selected expert that is not in the cache is
 read from the checkpoint: 1.09 GB and 1.30 GB of expert weights per generated
