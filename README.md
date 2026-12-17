@@ -44,6 +44,55 @@ Lightning 30B, runs the offline checks and asks the model for the capital of
 Austria. `MODEL_ID=<Hugging Face repository>` or `MODEL_DIR=<directory>`
 selects another checkpoint.
 
+## Nemotron 3.5 Bolt
+
+Nemotron 3.5 Bolt 74B-A9B is NVIDIA's vision-language model for local use in
+24 GB of memory, compressed from Nemotron 3.5 Super VL 120B-A12B. NVIDIA
+describes the model and how it was made in the
+[model card](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB),
+the [technical report](https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-Technical-Report.pdf)
+and the [technical blog](https://research.nvidia.com/labs/nemotron/Nemotron-3.5-Bolt-24GB/).
+The compression has two parts:
+
+- [Star Elastic](https://arxiv.org/pdf/2605.07182), a router-guided
+  architecture search with knowledge distillation, selects the number of
+  routed experts and the MoE width of each layer and lowers top-k from 22 to 9.
+- The routed and shared experts are quantized to 2-bit IQ2_XXS (2.0625 bits
+  per parameter, a [ggml](http://ggml.org) format) with quantization-aware
+  distillation ([QAD](https://arxiv.org/pdf/2601.20088)) in
+  [ModelOpt](https://github.com/NVIDIA/Model-Optimizer). The Mamba projections
+  are NVFP4, and the attention, latent projection and output layers are Q8_0.
+
+To run `nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB`:
+
+```sh
+make test MODEL_ID=nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB
+```
+
+Its routed and shared experts are 2-bit GGUF IQ2_XXS. The adapter runs them on
+the IQ2_XXS layers and Metal kernels
+of [txgsync's model file](https://huggingface.co/txgsync/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-MLX)
+`nemotron_bolt.py`. The same file's fused kernels run each MoE and Mamba block
+when one token of one sequence is generated: the block's norm output, its
+weights and the residual go through three or four Metal kernels in place of
+MLX's separate operations. For a Nemotron 3.5 Bolt checkpoint, make downloads
+the file to `third_party/nemotron_bolt.py` and passes `--model-file`.
+`BOLT_FILE_REV` selects a revision of the file.
+
+### Credits
+
+- The Metal kernels that run Nemotron 3.5 Bolt here are txgsync's work: the IQ2_XXS and
+  NVFP4 layers and the fused one-token MoE and Mamba steps of
+  `nemotron_bolt.py` (Apache-2.0 and MIT), published in
+  [txgsync/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-MLX](https://huggingface.co/txgsync/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-MLX).
+- That file credits its sources: the IQ2_XXS grid table is llama.cpp's
+  `iq2xxs_grid` (MIT, the ggml authors), its model classes are adapted from
+  [mlx-vlm](https://github.com/Blaizzy/mlx-vlm) (MIT, Prince Canuma), and its
+  kernel design follows the GGUF kernels of Splash and llama.cpp.
+- The model is NVIDIA's, under the
+  [OpenMDW-1.1](https://openmdw.ai/license/1-1/) license.
+
+
 ## Command line
 
 ```sh
@@ -73,7 +122,7 @@ selects another checkpoint.
 | `--top-p FLOAT` | Nucleus-sampling probability; default `1` |
 | `--raw-prompt` | Bypass the checkpoint chat template |
 | `--trust-remote-code` | Allow Hugging Face remote code while loading |
-| `--model-file FILE` | Nemotron 3.5 Bolt: path to txgsync's `nemotron_bolt.py`, whose IQ2_XXS and NVFP4 layers and one-token block kernels are imported as they are. Default: the file that `nvfp4_stream/model_files.json` names for the model |
+| `--model-file FILE` | Nemotron 3.5 Bolt: path to txgsync's `nemotron_bolt.py`; default: the file `nvfp4_stream/model_files.json` names for the model |
 | `--check-only` | Validate and summarize the checkpoint without loading the model |
 | `--mlx-cache-gib GIB` | MLX cache limit; default `0.5` GiB |
 | `--compile` | Compile NVFP4 expert compute with MLX |
@@ -102,7 +151,8 @@ continues a run that stopped.
 | `make download` / `make model` | Downloads `MODEL_ID` from Hugging Face into `MODEL_DIR` |
 | `make install` | Creates a venv and installs MLX, mlx-lm `main`, mlx-vlm, and this adapter |
 | `make patch` | Applies the mlx-lm final-lookahead patch |
-| `make unit-test` | Runs the offline checks |
+| `make unit-test` | Runs the offline tests; no checkpoint needed |
+| `make test-bolt` | Checks the Nemotron 3.5 Bolt layout on a small generated checkpoint; downloads `nemotron_bolt.py` |
 | `make test` | Runs the offline checks, then asks the model for the capital of Austria |
 | `make test-compile` | Runs the same test with compiled expert compute |
 | `make test-compile-model` | Runs the same test with the whole decode step compiled |

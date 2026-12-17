@@ -102,7 +102,11 @@ gsm8k: $(READY)
 		$(if $(NO_FP8_KERNELS),--no-fp8-kernels) \
 		$(if $(BOLT),--model-file $(BOLT_FILE))
 
-test: unit-test $(READY)
+# The Bolt layout on a small generated checkpoint. Needs the model file.
+test-bolt: install patch $(BOLT_FILE)
+	$(PY) tests/test_bolt.py $(BOLT_FILE)
+
+test: unit-test $(if $(BOLT),test-bolt) $(READY)
 	$(RUN) --model $(MODEL_DIR) --expert-budget-gib $(EXPERT_BUDGET_GIB) \
 		--device metal --prompt "$(PROMPT_TEST)" --max-tokens 50
 
