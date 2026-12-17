@@ -92,7 +92,7 @@ gsm8k: $(READY)
 		$(if $(ROUND_ACTIVATIONS),--round-activations) \
 		$(if $(NO_FP8_KERNELS),--no-fp8-kernels)
 
-test: $(READY)
+test: unit-test $(READY)
 	$(RUN) --model $(MODEL_DIR) --expert-budget-gib $(EXPERT_BUDGET_GIB) \
 		--device metal --prompt "$(PROMPT_TEST)" --max-tokens 50
 

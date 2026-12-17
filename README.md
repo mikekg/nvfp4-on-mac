@@ -28,10 +28,9 @@ with MLX:
 
 A checkpoint that fits in unified memory is loaded whole. A larger one keeps
 its routed experts on the SSD and holds the most recently used ones in a
-memory cache; Nemotron 3 Super 120B has 63 GB of routed experts. See
-[DESIGN.md](DESIGN.md) for the loader and the expert cache, and
-[PERFORMANCE.md](PERFORMANCE.md) for measured speed, memory and expert-cache
-statistics.
+memory cache. [DESIGN.md](DESIGN.md) describes the loader and the expert
+cache; [PERFORMANCE.md](PERFORMANCE.md) has the measured speed, memory and
+GSM8K scores.
 
 ## Prerequisites
 
@@ -48,147 +47,27 @@ statistics.
 ```sh
 git clone https://github.com/mikekg/nvfp4-on-mac.git
 cd nvfp4-on-mac
-make all
+make test
 ```
 
-By default this runs Nemotron 3 Super 120B. `MODEL_ID` is an overridable
-variable, so another NVFP4 checkpoint works the same way:
+`make test` installs MLX, mlx-lm and the adapter, downloads the checkpoint,
+runs the offline checks and asks the model for the capital of Austria. The
+default checkpoint is Nemotron 3 Super 120B. To run another one, or one that
+is already on disk:
 
 ```sh
-MODEL_ID=nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4 make all
-```
-
-A dense Llama checkpoint:
-
-```sh
-MODEL_ID=nvidia/Llama-3.1-8B-Instruct-NVFP4 make all
-```
-
-On a 36 GB M3 Pro, Nemotron 3 Nano 30B runs with all experts in
-memory, peaks at 20.07 GB and generates 39.66 tokens/second.
-
-`make all` installs MLX, mlx-lm and the adapter, applies the mlx-lm
-final-lookahead patch, downloads the selected checkpoint if `MODEL_DIR` does
-not hold one, asks the model for the capital of Austria as a sanity check, then
-runs the two benchmarks below.
-
-A checkpoint that is already on disk runs in place, with no download:
-
-```sh
+make test MODEL_ID=nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4
 make test MODEL_DIR=~/models/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4
 ```
 
-To run the benchmarks on their own:
-
-```sh
-make metal-bench   # 500-token essay, Metal (GPU) backend
-make cpu-bench     # short capital-of-Austria prompt, CPU-only backend
-```
-
-Both print the run's stats block (tokens/sec, peak memory, load time) after
-generation.
-
-## Activation rounding
-
-`--round-activations`, or `ROUND_ACTIVATIONS=1` with any make target, rounds
-activations to NVFP4 before each NVFP4 matmul:
-
-```sh
-make test                         # weights NVFP4, activations unrounded (default)
-make test ROUND_ACTIVATIONS=1     # activations rounded to NVFP4
-```
-
-Rounding applies to modules whose checkpoint metadata is `NVFP4`. It adds a
-quantize and dequantize pass. The run summary records `round_activations`.
-
-## FP8 weights
-
-FP8 weights run on MLX's FP8 (`mxfp8`) matmul kernel. `--no-fp8-kernels`, or
-`NO_FP8_KERNELS=1` with any make target, expands them to BF16 while loading:
-
-```sh
-make test                      # FP8 weights on the FP8 kernel (default)
-make test NO_FP8_KERNELS=1     # FP8 weights expanded to BF16
-```
-
-The run summary records `fp8_kernels`.
-
-## Whole-model compilation
-
-`--compile` compiles the routed-expert computation only. `--compile-model`
-compiles the complete one-token decode step (Mamba, attention, router and
-experts) into one MLX program. It needs a Nemotron-H checkpoint that runs in
-resident expert mode:
-
-```sh
-make test-compile-model MODEL_DIR=~/models/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4
-```
-
-Prefill stays interpreted. See [DESIGN.md](DESIGN.md#prefill-and-compilation)
-for how the attention cache is made compilable.
-
-## GSM8K accuracy
-
-```sh
-make gsm8k MODEL_DIR=~/models/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4
-make gsm8k MODEL_DIR=<checkpoint> GSM8K_LIMIT=20   # the first 20 questions
-```
-
-`make gsm8k` scores the checkpoint on the 1,319 GSM8K test questions with
-[lm-eval](https://github.com/EleutherAI/lm-evaluation-harness), which it
-installs into the venv. The model is loaded once in this process through the
-adapter, and lm-eval drives it through MLX-LM's lm-eval model class. The task
-is the five-shot definition from
-[InferenceX](https://github.com/SemiAnalysisAI/InferenceX)
-(`nvfp4_stream/tasks/gsm8k.yaml`): greedy decoding, up to 512 generated tokens,
-the answer on the last line as `#### <number>`. Thinking is off. Questions run
-one at a time. `ROUND_ACTIVATIONS=1` and `NO_FP8_KERNELS=1` apply as in the
-other targets. `nvfp4-eval --prefill-chunk` sets the prompt tokens per step
-(default 512 with all experts in memory). Scores are in
-[PERFORMANCE.md](PERFORMANCE.md#the-models-side-by-side).
-
-It prints strict and flexible exact match and writes
-`eval-results/gsm8k-<checkpoint>.json` and
-`eval-results/gsm8k-<checkpoint>-samples.json`, which holds every prompt and
-answer. The first run downloads the GSM8K dataset from Hugging Face.
-
-Each answer is also saved as it is produced, in
-`eval-results/gsm8k-<checkpoint>-answers_rank0.db`. A run that stops is
-continued by running the same command again; the token counts and the time in
-the report then cover only the questions answered by that last command. Delete
-the file to score a checkpoint from the start.
-
-## Tests
-
-No checkpoint or download is needed:
-
-```sh
-make unit-test
-```
-
-It runs `tests/test_cli.py`, `tests/test_resident.py`
-and `tests/test_compile_model.py` with the venv's Python. Each also runs on its
-own, for example `.venv/bin/python tests/test_resident.py`. `make gsm8k` runs
-`tests/test_evaluate.py` before it scores a checkpoint.
-
-## Calling the CLI directly
-
-The Makefile targets are thin wrappers around one command,
-`nvfp4-stream`. Every run streams
-generated text to stdout as it's produced. `--speed` adds one line with
-prompt and generation tok/sec; `--verbose` prints a JSON stats block
-(prompt/generation tok/sec, peak memory, load and total time):
+## Command line
 
 ```sh
 .venv/bin/nvfp4-stream \
   --model models/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4 \
-  --device metal \
-  --expert-budget-gib 8 \
   --prompt "Write a 500-word essay about the beauty of Austria and its capital city." \
-  --max-tokens 500
+  --max-tokens 500 --speed
 ```
-
-Options:
 
 | Flag | Does |
 |---|---|
@@ -219,6 +98,19 @@ Options:
 | `--fp8-kernels`, `--no-fp8-kernels` | Run FP8 weights on MLX's FP8 kernel (default), or expand them to BF16 while loading |
 | `--runs N` | Sequential runs sharing one loaded model and expert cache; default `1` |
 
+## GSM8K accuracy
+
+```sh
+make gsm8k MODEL_DIR=~/models/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4
+```
+
+`make gsm8k` scores the checkpoint on the 1,319 GSM8K test questions with
+[lm-eval](https://github.com/EleutherAI/lm-evaluation-harness): the five-shot
+task from [InferenceX](https://github.com/SemiAnalysisAI/InferenceX), greedy
+decoding, thinking off. It prints strict and flexible exact match and writes
+the report and every answer to `eval-results/`. Running the same command again
+continues a run that stopped.
+
 ## Makefile targets
 
 | Target | Does |
@@ -227,7 +119,7 @@ Options:
 | `make install` | Creates a venv and installs MLX, mlx-lm `main`, and this adapter |
 | `make patch` | Applies the mlx-lm final-lookahead patch |
 | `make unit-test` | Runs the offline tests; no checkpoint needed |
-| `make test` | Asks the model for the capital of Austria |
+| `make test` | Runs the offline checks, then asks the model for the capital of Austria |
 | `make test-compile` | Runs the same test with compiled expert compute |
 | `make test-compile-model` | Runs the same test with the whole decode step compiled |
 | `make run` | Runs the interpreted Metal essay `RERUN_INTERPRETED` times and writes the metrics to `interpreted-runs.json` |
@@ -238,9 +130,6 @@ Options:
 | `make gsm8k` | Scores the checkpoint on five-shot GSM8K with lm-eval; `GSM8K_LIMIT=<n>` scores the first n questions |
 | `make all` | Runs `test`, `metal-bench` and `cpu-bench` |
 | `make clean` | Removes the venv |
-
-Every target that runs the model installs first and downloads the checkpoint
-only when `MODEL_DIR` holds none.
 
 | Variable | Does |
 |---|---|
