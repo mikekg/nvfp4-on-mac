@@ -6,7 +6,7 @@
 | OS | macOS 26.7.1 |
 | MLX | 0.32.5 |
 | mlx-lm | `3c5fda5` |
-| nvfp4-stream | `00b6887` (Nano 30B, Super 120B), `b9050c1` (Super VL 120B) |
+| nvfp4-stream | `00b6887` (Nemotron 3 Nano 30B, Nemotron 3 Super 120B), `b9050c1` (Nemotron 3.5 Super VL 120B) |
 | Backend | Metal |
 | Prompt | `Write a 500-word essay about the beauty of Austria and its capital city.` (34 prompt tokens) |
 | Generated tokens | 500 |
@@ -245,9 +245,9 @@ tokens and 500 generated tokens.
 ## The models side by side
 
 Eager mode. Parameters and bytes are those of the model the adapter runs.
-Super 120B was measured at `00b6887`, before FP8 weights ran packed.
+Nemotron 3 Super 120B was measured at `00b6887`, before FP8 weights ran packed.
 
-|  | Nano 30B | Super VL 120B | Super 120B |
+|  | Nemotron 3 Nano 30B | Nemotron 3.5 Super VL 120B | Nemotron 3 Super 120B |
 |---|---|---|---|
 | Parameters | 31.58 B | 120.67 B | 120.67 B |
 | Bytes of those parameters | 19.34 GB | 71.53 GB | 74.41 GB |
@@ -261,8 +261,8 @@ Super 120B was measured at `00b6887`, before FP8 weights ran packed.
 | Peak memory | 20.07 GB | 17.35 GB | 24.88 GB |
 | GSM8K, strict / flexible | 90.45% / 90.45% | n/a | n/a |
 
-Nano 30B holds every routed expert in memory and reads none from disk while
-it generates. The 63.42 GB of routed experts of Super VL 120B and Super 120B
+Nemotron 3 Nano 30B holds every routed expert in memory and reads none from disk while
+it generates. The 63.42 GB of routed experts of Nemotron 3.5 Super VL 120B and Nemotron 3 Super 120B
 exceed the machine's 38.65 GB of memory. Their expert cache holds 69 of the
 512 experts of each layer, and a selected expert that is not in the cache is
 read from the checkpoint: 1.09 GB and 1.30 GB of expert weights per generated
@@ -307,18 +307,18 @@ gives throughput on B200 and B300 GPUs as ratios and charts.
 ## Reproduce
 
 ```sh
-# Nano 30B: eager, expert compiled, full compiled
-make run               MODEL_DIR=<Nano 30B checkpoint> RERUN_INTERPRETED=3
-make run-compile       MODEL_DIR=<Nano 30B checkpoint> RERUN_COMPILED=3
-make run-compile-model MODEL_DIR=<Nano 30B checkpoint> RERUN_COMPILED=3
+# Nemotron 3 Nano 30B: eager, expert compiled, full compiled
+make run               MODEL_DIR=<Nemotron 3 Nano 30B checkpoint> RERUN_INTERPRETED=3
+make run-compile       MODEL_DIR=<Nemotron 3 Nano 30B checkpoint> RERUN_COMPILED=3
+make run-compile-model MODEL_DIR=<Nemotron 3 Nano 30B checkpoint> RERUN_COMPILED=3
 
-# Super 120B: eager, expert compiled
-make run         MODEL_DIR=<Super 120B checkpoint> RERUN_INTERPRETED=3
-make run-compile MODEL_DIR=<Super 120B checkpoint> RERUN_COMPILED=3
+# Nemotron 3 Super 120B: eager, expert compiled
+make run         MODEL_DIR=<Nemotron 3 Super 120B checkpoint> RERUN_INTERPRETED=3
+make run-compile MODEL_DIR=<Nemotron 3 Super 120B checkpoint> RERUN_COMPILED=3
 
-# Super VL 120B: eager, expert compiled
-make run         MODEL_DIR=<Super VL 120B checkpoint> RERUN_INTERPRETED=3
-make run-compile MODEL_DIR=<Super VL 120B checkpoint> RERUN_COMPILED=3
+# Nemotron 3.5 Super VL 120B: eager, expert compiled
+make run         MODEL_DIR=<Nemotron 3.5 Super VL 120B checkpoint> RERUN_INTERPRETED=3
+make run-compile MODEL_DIR=<Nemotron 3.5 Super VL 120B checkpoint> RERUN_COMPILED=3
 ```
 
 Each target prints the run statistics and writes them to

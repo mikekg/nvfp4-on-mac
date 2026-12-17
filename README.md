@@ -25,11 +25,11 @@ NVIDIA's Qwen3.6-35B-A3B-NVFP4 export (`qwen3_5_moe`) uses the same expert
 cache with SwiGLU and W4A16 computation; this adapter runs its text model.
 NVIDIA's Nemotron 3.5 Super VL NVFP4 checkpoint (`nemotron_h_omni`) is a
 vision-language model; this adapter runs its language model the same way as
-Super 120B, and the vision tower stays on disk.
+Nemotron 3 Super 120B, and the vision tower stays on disk.
 NVIDIA's Nemotron 3.5 Lightning 30B NVFP4 checkpoint (`nemotron_h`) runs the
-same way as Nano 30B; its NVFP4 layers are W4A16 and carry no activation scale.
+same way as Nemotron 3 Nano 30B; its NVFP4 layers are W4A16 and carry no activation scale.
 When the checkpoint fits in unified memory, all experts are loaded before
-generation; larger models use an SSD-backed expert cache (Super 120B has 63 GB
+generation; larger models use an SSD-backed expert cache (Nemotron 3 Super 120B has 63 GB
 of routed experts). No model file is rewritten, no weight is requantized. It
 runs on the MLX Metal kernel's per-expert NVFP4 `global_scale` support from
 [ml-explore/mlx#4458](https://github.com/ml-explore/mlx/pull/4458), included in
@@ -50,7 +50,7 @@ statistics.
   brew install make
   ```
 - Python 3.11+
-- Free disk for the selected checkpoint (~19 GB for Nano, ~80 GB for Super)
+- Free disk for the selected checkpoint (~19 GB for Nemotron 3 Nano, ~80 GB for Nemotron 3 Super)
 - ~25 GB free unified memory to run it
 
 ## Install and run
@@ -74,8 +74,8 @@ Dense Llama checkpoints use the same resident path:
 MODEL_ID=nvidia/Llama-3.1-8B-Instruct-NVFP4 make all
 ```
 
-Nano 30B is also `model_type: nemotron_h`, so the adapter reads its expert
-layout the same way it reads Super's. On the tested 36 GB M3 Pro it runs fully
+Nemotron 3 Nano 30B is also `model_type: nemotron_h`, so the adapter reads its expert
+layout the same way it reads Nemotron 3 Super's. On the tested 36 GB M3 Pro it runs fully
 resident, using 20.07 GB peak memory and generating at 39.66 tokens/second.
 
 `make all` installs MLX, mlx-lm and the adapter, applies the mlx-lm
