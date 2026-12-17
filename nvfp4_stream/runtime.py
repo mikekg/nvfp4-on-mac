@@ -473,7 +473,9 @@ def _resident_sanitizer(
                 weights.pop(static_scale2).astype(mx.float32).reshape((1,))
                 * NVFP4_SCALE_DENOM
             )
-            input_scale = weights.pop(input_key)
+            input_scale = weights.pop(input_key, None)
+            if rounding and input_scale is None:
+                raise ValueError(f"{static_prefix}: no input_scale to round with")
             if rounding:
                 weights[f"{static_prefix}.input_global_scale"] = (
                     input_scale.astype(mx.float32).reshape(()) * NVFP4_SCALE_DENOM

@@ -197,7 +197,11 @@ class ModelOptIndex:
 
     def nvfp4_format(self, prefix: str) -> str:
         """Resolve a projection's NVFP4 activation policy from checkpoint metadata."""
-        key = prefix.split(".experts.")[0] + ".experts" if ".experts." in prefix else prefix
+        # The metadata names either each expert projection (Nemotron 3.5
+        # Lightning) or the layer's experts as one entry.
+        key = prefix
+        if key not in self.quantized_layers and ".experts." in prefix:
+            key = prefix.split(".experts.")[0] + ".experts"
         if self.model_type == "qwen3_5_moe" and key not in self.quantized_layers:
             raise ValueError(f"{prefix}: missing NVFP4 quantization metadata")
         algo = self.quantized_layers.get(key, {}).get("quant_algo", "NVFP4")
@@ -218,7 +222,7 @@ class ModelOptIndex:
 
     def _expert_format(self, parts: dict[str, TensorLoc]) -> str:
         """Validate one projection and resolve its NVFP4 computation format."""
-        if set(parts) != set(SOURCE_PARTS):
+        if set(parts) - {"input_scale"} != set(SOURCE_PARTS) - {"input_scale"}:
             raise ValueError("incomplete NVFP4 expert tensor set")
         weight = parts["weight"]
         scales = parts["weight_scale"]
@@ -231,10 +235,14 @@ class ModelOptIndex:
         ):
             raise ValueError(f"{weight.name}: weight/scale shapes disagree")
         for part in ("weight_scale_2", "input_scale"):
-            scale = parts[part]
-            if scale.dtype != "F32" or scale.nbytes != 4:
+            scale = parts.get(part)
+            if scale and (scale.dtype != "F32" or scale.nbytes != 4):
                 raise ValueError(f"{scale.name}: expected one F32 scale")
-        return self.nvfp4_format(weight.name.removesuffix(".weight"))
+        format = self.nvfp4_format(weight.name.removesuffix(".weight"))
+        # Only a W4A16 export leaves the activation scale out.
+        if "input_scale" not in parts and format != "nvfp4_w4a16":
+            raise ValueError(f"{weight.name}: NVFP4 activations need input_scale")
+        return format
 
     def expert_bytes(self, layer: int) -> int:
         """Count source bytes for one representative routed expert in a layer."""

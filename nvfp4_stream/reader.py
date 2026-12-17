@@ -138,10 +138,13 @@ class ExpertReader:
                         raw[key + ("weight_scale_2",)],
                         locations[key + ("weight_scale_2",)],
                     ),
+                    # A W4A16 export has no activation scale.
                     input_global_scale=self._global_scale_value(
                         raw[key + ("input_scale",)],
                         locations[key + ("input_scale",)],
-                    ),
+                    )
+                    if key + ("input_scale",) in raw
+                    else None,
                 )
                 output[expert][projection] = parts
         return output

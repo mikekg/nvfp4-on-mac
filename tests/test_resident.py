@@ -139,6 +139,54 @@ def run(device) -> None:
         }
         assert omni_index.language_config["model_type"] == "nemotron_h"
         assert omni_index.language_config["time_step_limit"] == [0.0, float("inf")]
+        # A W4A16 export without activation scales, its metadata naming each
+        # expert projection (Nemotron 3.5 Lightning).
+        w4a16_path = Path(tmp) / "w4a16"
+        w4a16_path.mkdir()
+        (w4a16_path / "config.json").write_text((path / "config.json").read_text())
+        weights_only = {
+            key: value for key, value in source.items()
+            if not key.endswith(".input_scale")
+        }
+        mx.save_safetensors(
+            str(w4a16_path / "model-00001-of-00001.safetensors"), weights_only
+        )
+        quant_path = w4a16_path / "hf_quant_config.json"
+        for layers, formats in (
+            (
+                {
+                    key.removesuffix(".weight"): {"quant_algo": "W4A16_NVFP4"}
+                    for key in weights_only if key.endswith(".weight")
+                },
+                {0: {"up_proj": "nvfp4_w4a16", "down_proj": "nvfp4_w4a16"}},
+            ),
+            ({}, None),
+        ):
+            quant_path.write_text(
+                json.dumps({"quantization": {"quant_algo": "MIXED_PRECISION", "quantized_layers": layers}})
+            )
+            try:
+                w4a16_index = ModelOptIndex(w4a16_path)
+            except ValueError as error:
+                assert formats is None and "need input_scale" in str(error)
+                continue
+            assert w4a16_index.expert_formats == formats
+            w4a16_reader = ExpertReader(w4a16_index)
+            try:
+                row = w4a16_reader.read_experts(0, [1])[1]["up_proj"]
+                full = ExpertReader(index)
+                try:
+                    wanted = full.read_experts(0, [1])[1]["up_proj"]
+                finally:
+                    full.close()
+                assert row["input_global_scale"] is None
+                assert mx.array_equal(row["weight"], wanted["weight"])
+                pool = ExpertPool(w4a16_index, w4a16_reader, layer=0, slots=experts)
+                pool.preload_all()
+                assert not pool.input_global_scale_arrays
+            finally:
+                w4a16_reader.close()
+
         reader = ExpertReader(index)
         try:
             stats_pool = ExpertPool(
