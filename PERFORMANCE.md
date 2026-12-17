@@ -28,7 +28,12 @@ figures are the median over the first runs, which start with an empty cache.
 GB is 10^9 bytes and MB is 10^6 bytes. tok/sec is tokens per second. An
 expert is one routed expert of one layer: its NVFP4 projection weights and
 scales. Top-k is the number of experts the router selects per token in each
-MoE layer.
+MoE layer. B is 10^9 parameters.
+
+Expert weights read from disk are the bytes of routed-expert weights the
+adapter reads from the checkpoint's files while it runs a prompt, because the
+router selected an expert that was not in the expert cache. A model with all
+experts in memory reads them once at startup and none while it generates.
 
 ## Nemotron 3 Nano 30B: all experts in memory
 
@@ -125,8 +130,8 @@ Each generated token selects top-k 22 experts in each of the 40 layers:
 | Loaded from the checkpoint, all 40 layers | 419 | 419 |
 | Evicted, per layer | 10.5 of 22 (47.6%) | 10.5 of 22 (47.6%) |
 | Evicted, all 40 layers | 419 | 419 |
-| Read from the checkpoint, per layer | 32.4 MB | 32.4 MB |
-| Read from the checkpoint, all 40 layers | 1.30 GB | 1.30 GB |
+| Expert weights read from disk, per layer | 32.4 MB | 32.4 MB |
+| Expert weights read from disk, all 40 layers | 1.30 GB | 1.30 GB |
 | Time | 0.57 sec | 0.57 sec |
 
 ### Expert cache over a run
@@ -142,8 +147,8 @@ tokens and 500 generated tokens.
 | Capacity misses: expert was evicted and is loaded again | 203,340 (91.4% of misses) | 203,340 (91.4% of misses) |
 | Evictions | 219,765 | 219,765 |
 | Distinct experts selected | 19,185 of 20,480 (93.7%) | 19,185 of 20,480 (93.7%) |
-| Read from the checkpoint | 689.19 GB | 689.19 GB |
-| Read from the checkpoint, in units of all routed experts | 10.9 times | 10.9 times |
+| Expert weights read from disk | 689.19 GB | 689.19 GB |
+| Expert weights read from disk, in units of all routed experts | 10.9 times | 10.9 times |
 | Read calls | 458,601 | 458,601 |
 | Run time | 306.6 sec | 312.0 sec |
 
@@ -215,8 +220,8 @@ Each generated token selects top-k 22 experts in each of the 40 layers:
 | Loaded from the checkpoint, all 40 layers | 351 | 351 |
 | Evicted, per layer | 8.8 of 22 (39.9%) | 8.8 of 22 (39.9%) |
 | Evicted, all 40 layers | 351 | 351 |
-| Read from the checkpoint, per layer | 27.2 MB | 27.2 MB |
-| Read from the checkpoint, all 40 layers | 1.09 GB | 1.09 GB |
+| Expert weights read from disk, per layer | 27.2 MB | 27.2 MB |
+| Expert weights read from disk, all 40 layers | 1.09 GB | 1.09 GB |
 | Time | 0.42 sec | 0.42 sec |
 
 ### Expert cache over a run
@@ -232,10 +237,35 @@ tokens and 500 generated tokens.
 | Capacity misses: expert was evicted and is loaded again | 169,537 (89.9% of misses) | 169,537 (89.9% of misses) |
 | Evictions | 185,770 | 185,770 |
 | Distinct experts selected | 18,993 of 20,480 (92.7%) | 18,993 of 20,480 (92.7%) |
-| Read from the checkpoint | 583.92 GB | 583.92 GB |
-| Read from the checkpoint, in units of all routed experts | 9.2 times | 9.2 times |
+| Expert weights read from disk | 583.92 GB | 583.92 GB |
+| Expert weights read from disk, in units of all routed experts | 9.2 times | 9.2 times |
 | Read calls | 387,782 | 387,782 |
 | Run time | 223.5 sec | 224.1 sec |
+
+## The models side by side
+
+Eager mode. Parameters and bytes are those of the model the adapter runs.
+Super 120B was measured at `00b6887`, before FP8 weights ran packed.
+
+|  | Nano 30B | Super VL 120B | Super 120B |
+|---|---|---|---|
+| Parameters | 31.58 B | 120.67 B | 120.67 B |
+| Bytes of those parameters | 19.34 GB | 71.53 GB | 74.41 GB |
+| Bits per parameter | 4.90 | 4.74 | 4.93 |
+| Routed experts | 16.52 GB | 63.42 GB | 63.42 GB |
+| Routed experts in memory | all | 8.55 GB (13.5%) | 8.55 GB (13.5%) |
+| Parameters used per generated token | 3.58 B | 12.77 B | 12.77 B |
+| Selected expert weights per generated token | 0.77 GB | 2.73 GB | 2.73 GB |
+| Expert weights read from disk per generated token | 0 GB | 1.09 GB | 1.30 GB |
+| Generation | 39.66 tok/sec | 2.42 tok/sec | 1.84 tok/sec |
+| Peak memory | 20.07 GB | 17.35 GB | 24.88 GB |
+
+Nano 30B holds every routed expert in memory and reads none from disk while
+it generates. The 63.42 GB of routed experts of Super VL 120B and Super 120B
+exceed the machine's 38.65 GB of memory. Their expert cache holds 69 of the
+512 experts of each layer, and a selected expert that is not in the cache is
+read from the checkpoint: 1.09 GB and 1.30 GB of expert weights per generated
+token.
 
 ## Reported performance on other hardware
 
