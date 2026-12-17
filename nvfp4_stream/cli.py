@@ -30,6 +30,36 @@ def default_model_file(model_name: str) -> Path | None:
     return None
 
 
+def bolt_model_file(
+    index: ModelOptIndex,
+    model_dir: Path,
+    model_file: Path | None,
+    trust_remote_code: bool = False,
+) -> Path | None:
+    """Resolve the model file Nemotron 3.5 Bolt is imported from.
+
+    Any other checkpoint needs none: ``model_file`` is returned as it is.
+    """
+    if not index.bolt:
+        return model_file
+    if model_file is None:
+        model_file = default_model_file(model_dir.name)
+    if model_file is None and "model_file" in index.config:
+        # A directory laid out for mlx-vlm names the file itself. Importing
+        # it then follows from the checkpoint, not from the command line.
+        if not trust_remote_code:
+            raise SystemExit(
+                "this checkpoint names a model file to import: pass "
+                "--trust-remote-code or --model-file"
+            )
+        model_file = model_dir / index.config["model_file"]
+    if model_file is None:
+        raise SystemExit(
+            "Nemotron 3.5 Bolt needs --model-file <path to nemotron_bolt.py>"
+        )
+    return model_file
+
+
 def _parser() -> argparse.ArgumentParser:
     """Build the nvfp4-stream command line."""
     parser = argparse.ArgumentParser(
@@ -281,23 +311,9 @@ def main(argv=None) -> None:
         plan = expert_plan(index, args.expert_mode, args.expert_budget_gib)
     except (FileNotFoundError, KeyError, ValueError) as error:
         raise SystemExit(str(error)) from error
-    model_file = args.model_file
-    if index.bolt:
-        if model_file is None:
-            model_file = default_model_file(model_dir.name)
-        if model_file is None and "model_file" in index.config:
-            # A directory laid out for mlx-vlm names the file itself. Importing
-            # it then follows from the checkpoint, not from the command line.
-            if not args.trust_remote_code:
-                raise SystemExit(
-                    "this checkpoint names a model file to import: pass "
-                    "--trust-remote-code or --model-file"
-                )
-            model_file = model_dir / index.config["model_file"]
-        if model_file is None:
-            raise SystemExit(
-                "Nemotron 3.5 Bolt needs --model-file <path to nemotron_bolt.py>"
-            )
+    model_file = bolt_model_file(
+        index, model_dir, args.model_file, args.trust_remote_code
+    )
     expert_mode = plan.mode
     if args.compile_model and expert_mode != "resident":
         raise SystemExit(

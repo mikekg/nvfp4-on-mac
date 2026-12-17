@@ -97,7 +97,10 @@ gsm8k: $(READY)
 	$(PY) tests/test_evaluate.py
 	$(VENV)/bin/nvfp4-eval --model $(MODEL_DIR) \
 		--expert-budget-gib $(EXPERT_BUDGET_GIB) \
-		$(if $(GSM8K_LIMIT),--limit $(GSM8K_LIMIT))
+		$(if $(GSM8K_LIMIT),--limit $(GSM8K_LIMIT)) \
+		$(if $(ROUND_ACTIVATIONS),--round-activations) \
+		$(if $(NO_FP8_KERNELS),--no-fp8-kernels) \
+		$(if $(BOLT),--model-file $(BOLT_FILE))
 
 test: unit-test $(READY)
 	$(RUN) --model $(MODEL_DIR) --expert-budget-gib $(EXPERT_BUDGET_GIB) \

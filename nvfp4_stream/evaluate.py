@@ -19,7 +19,7 @@ from mlx_lm.generate import stream_generate
 from mlx_lm.sample_utils import make_sampler
 from tqdm import tqdm
 
-from .cli import add_model_options, compile_experts, enable_compile, speed_line
+from .cli import bolt_model_file
 from .index import ModelOptIndex
 from .runtime import aggregate_stats, expert_plan, streaming_model
 
@@ -105,6 +105,52 @@ def _parser() -> argparse.ArgumentParser:
         default=Path("eval-results"),
         help="directory for the scores, the answers and the resume file",
     )
+    parser.add_argument(
+        "--model-file",
+        type=Path,
+        help="Nemotron 3.5 Bolt: path to nemotron_bolt.py "
+        "(default: the file model_files.json names for the model)",
+    )
+    parser.add_argument(
+        "--prefill-chunk",
+        type=int,
+        help="prompt tokens processed at once (default: 512 with all experts "
+        "in memory, else what one layer's expert cache holds)",
+    )
+    # The options of nvfp4-stream.
+    parser.add_argument(
+        "--mlx-cache-gib",
+        metavar="GIB",
+        type=float,
+        default=0.5,
+        help="limit of MLX's buffer cache (default: 0.5)",
+    )
+    parser.add_argument(
+        "--expert-budget-gib",
+        metavar="GIB",
+        type=float,
+        default=8.0,
+        help="memory for the expert cache in stream mode (default: 8)",
+    )
+    parser.add_argument(
+        "--expert-mode",
+        choices=("auto", "resident", "stream"),
+        default="auto",
+        help="resident holds every routed expert in memory, stream reads "
+        "experts from the checkpoint as the router selects them "
+        "(default: auto, resident when the checkpoint fits in memory)",
+    )
+    parser.add_argument(
+        "--round-activations",
+        action="store_true",
+        help="round activations to NVFP4 before each NVFP4 matmul",
+    )
+    parser.add_argument(
+        "--fp8-kernels",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="--no-fp8-kernels expands FP8 weights to BF16 while loading",
+    )
     return parser
 
 
@@ -121,7 +167,7 @@ def main(argv=None) -> None:
     except (FileNotFoundError, KeyError, ValueError) as error:
         raise SystemExit(str(error)) from error
     expert_mode = plan.mode
-    compiled_experts = compile_experts(args, index, expert_mode)
+    model_file = bolt_model_file(index, model_dir, args.model_file)
     prefill_chunk = args.prefill_chunk or plan.prefill_chunk
     mx.set_default_device(mx.cpu if args.device == "cpu" else mx.gpu)
     mx.set_cache_limit(int(args.mlx_cache_gib * (1 << 30)))
@@ -137,17 +183,9 @@ def main(argv=None) -> None:
         expert_stats=args.expert_stats,
         round_activations=args.round_activations,
         fp8_kernels=args.fp8_kernels,
-    ) as (model, tokenizer, pools, reader):
-        load_seconds = time.perf_counter() - started
-        lm = AdapterLM(
-            model,
-            tokenizer,
-            args.max_tokens,
-            prefill_chunk,
-            compile=lambda positions: enable_compile(
-                args, index, model, pools, positions
-            ),
-        )
+        model_file=model_file,
+    ) as (model, tokenizer, _, _):
+        lm = AdapterLM(model, tokenizer, args.max_tokens, prefill_chunk)
         AdapterLM.apply_chat_template = chat_template_fn(
             **args.chat_template_args,
             **({} if args.think else {"enable_thinking": False}),
