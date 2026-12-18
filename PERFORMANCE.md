@@ -4,40 +4,17 @@ Apple M3 Pro, 36 GiB unified memory, Metal. One request: a 34-token prompt,
 500 generated tokens, temperature 0. Figures are medians over repeated runs.
 GB is 10^9 bytes; B is 10^9 parameters.
 
-|  | Nemotron 3 Nano 4B (FP8) | Nemotron 3 Nano 30B | Nemotron 3.5 Lightning 30B | Nemotron 3.5 Super VL 120B | Nemotron 3 Super 120B |
-|---|---|---|---|---|---|
-| Parameters | 3.97 B | 31.58 B | 31.58 B | 120.67 B | 120.67 B |
-| Size | 5.27 GB | 19.34 GB | 18.89 GB | 71.53 GB | 74.41 GB |
-| Bits per parameter | 10.60 | 4.90 | 4.79 | 4.74 | 4.93 |
-| Generation | 25.19 tok/sec | 39.66 tok/sec | 41.47 tok/sec | 2.42 tok/sec | 1.84 tok/sec |
-| Prompt | 199.98 tok/sec | 95.74 tok/sec | 106.51 tok/sec | 2.59 tok/sec | 2.49 tok/sec |
-| Peak memory | 5.66 GB | 20.07 GB | 19.64 GB | 17.35 GB | 24.88 GB |
-| GSM8K, strict / flexible | n/a | 90.45% / 90.45% | 83.32% / 86.50% | n/a | n/a |
-
-Nemotron 3 Super 120B ran with `--no-fp8-kernels`.
-
-## Experts per generated token
-
-|  | Nemotron 3 Nano 30B | Nemotron 3.5 Lightning 30B | Nemotron 3.5 Super VL 120B | Nemotron 3 Super 120B |
-|---|---|---|---|---|
-| Routed experts | 16.52 GB | 16.52 GB | 63.42 GB | 63.42 GB |
-| In memory | all | all | 8.55 GB | 8.55 GB |
-| Selected per token | 138, 0.77 GB | 138, 0.77 GB | 880, 2.73 GB | 880, 2.73 GB |
-| Found in the cache | n/a | n/a | 60.1% | 52.4% |
-| Read from disk per token | 0 GB | 0 GB | 1.09 GB | 1.30 GB |
+| Model | Parameters | Size | Generation, tok/sec | Prompt, tok/sec | Peak memory | Read from SSD per token | Expert cache hits | GSM8K, strict / flexible |
+|---|---|---|---|---|---|---|---|---|
+| Nemotron 3 Nano 4B (FP8) | 3.97 B | 5.27 GB | 25.19 | 199.98 | 5.66 GB | 0 GB | n/a | n/a |
+| Nemotron 3 Nano 30B | 31.58 B | 19.34 GB | 39.66 | 95.74 | 20.07 GB | 0 GB | n/a | 90.45% / 90.45% |
+| Nemotron 3.5 Lightning 30B | 31.58 B | 18.89 GB | 41.47 | 106.51 | 19.64 GB | 0 GB | n/a | 83.32% / 86.50% |
+| Nemotron 3.5 Super VL 120B | 120.67 B | 71.53 GB | 2.42 | 2.59 | 17.35 GB | 1.09 GB | 60.1% | n/a |
+| Nemotron 3 Super 120B | 120.67 B | 74.41 GB | 1.84 | 2.49 | 24.88 GB | 1.30 GB | 52.4% | n/a |
 
 The two 120B models hold 69 of the 512 experts of each layer in an 8 GiB
-cache and read the others from the SSD as the router selects them.
-
-## Compilation
-
-Generation in tok/sec.
-
-| Mode | Nemotron 3 Nano 4B (FP8) | Nemotron 3 Nano 30B | Nemotron 3.5 Lightning 30B | Nemotron 3.5 Super VL 120B | Nemotron 3 Super 120B |
-|---|---|---|---|---|---|
-| Eager | 25.19 | 39.66 | 41.47 | 2.42 | 1.84 |
-| `--compile` | n/a | 39.19 | 41.22 | 2.37 | 1.78 |
-| `--compile-model` | 25.16 | 39.56 | 42.02 | n/a | n/a |
+cache and read the others from the SSD as the router selects them. Nemotron 3
+Super 120B ran with `--no-fp8-kernels`.
 
 ## Other hardware
 
