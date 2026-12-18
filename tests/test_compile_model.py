@@ -1,4 +1,4 @@
-"""Whole-model compiled decode matches eager decode: python3 tests/test_compile_model.py."""
+"""Offline check of compiled decode: python3 tests/test_compile_model.py."""
 
 import mlx.core as mx
 from mlx_lm.models import nemotron_h
@@ -9,12 +9,24 @@ from nvfp4_stream.compile_model import enable_model_compile
 def _model():
     """Build a small Nemotron-H with Mamba, MLP and attention layers."""
     args = nemotron_h.ModelArgs(
-        model_type="nemotron_h", vocab_size=97, hidden_size=64,
-        intermediate_size=128, max_position_embeddings=512,
-        num_attention_heads=4, num_key_value_heads=4, attention_bias=False,
-        mamba_num_heads=8, mamba_head_dim=16, mamba_proj_bias=False,
-        ssm_state_size=32, conv_kernel=4, n_groups=2, mlp_bias=False,
-        layer_norm_epsilon=1e-5, use_bias=False, use_conv_bias=True,
+        model_type="nemotron_h",
+        vocab_size=97,
+        hidden_size=64,
+        intermediate_size=128,
+        max_position_embeddings=512,
+        num_attention_heads=4,
+        num_key_value_heads=4,
+        attention_bias=False,
+        mamba_num_heads=8,
+        mamba_head_dim=16,
+        mamba_proj_bias=False,
+        ssm_state_size=32,
+        conv_kernel=4,
+        n_groups=2,
+        mlp_bias=False,
+        layer_norm_epsilon=1e-5,
+        use_bias=False,
+        use_conv_bias=True,
         hybrid_override_pattern=["M", "-", "*", "-", "M", "*"],
     )
     mx.random.seed(0)

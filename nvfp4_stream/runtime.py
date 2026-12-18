@@ -16,7 +16,6 @@ import numpy as np
 from .index import NVFP4_SCALE_DENOM, ModelOptIndex
 from .reader import ExpertReader
 
-
 _SANITIZER_LOCK = threading.Lock()
 _RESIDENT_RESERVE_BYTES = 4 << 30
 
@@ -41,6 +40,7 @@ def select_expert_mode(
 
 class ExpertPlan(NamedTuple):
     """How a checkpoint's routed experts are held, and the prompt chunk that fits."""
+
     mode: str
     slots: int
     prefill_chunk: int
@@ -162,7 +162,9 @@ class ExpertPool:
         if self.free:
             slot = self.free.pop()
         else:
-            victim = next((item for item in self.id_to_slot if item not in protected), None)
+            victim = next(
+                (item for item in self.id_to_slot if item not in protected), None
+            )
             if victim is None:
                 raise RuntimeError("expert pool has no evictable slot")
             slot = self.id_to_slot.pop(victim)
@@ -317,9 +319,6 @@ def _expert_module(pool: ExpertPool, round_activations: bool = False):
 
     class ExpertSwitchMLP(nn.Module):
         """Run one MoE routed MLP from an expert pool."""
-        def __init__(self):
-            super().__init__()
-            self._pool = pool
 
         def _forward(self, x, slot_indices):
             """Compute the routed ReLU2 or SwiGLU MLP by slot ID."""
@@ -331,14 +330,16 @@ def _expert_module(pool: ExpertPool, round_activations: bool = False):
                     value,
                     pool.tensors[projection],
                     pool.input_global_scale_arrays.get(projection)
-                    if round_activations else None,
+                    if round_activations
+                    else None,
                     slot_indices,
                 )
 
             up = qmm(x, "up_proj")
             hidden = (
                 nn.silu(qmm(x, "gate_proj")) * up
-                if "gate_proj" in pool.tensors else nn.relu2(up)
+                if "gate_proj" in pool.tensors
+                else nn.relu2(up)
             )
             return qmm(hidden, "down_proj").squeeze(-2)
 
@@ -375,13 +376,16 @@ def _expert_module(pool: ExpertPool, round_activations: bool = False):
     return ExpertSwitchMLP()
 
 
-def _static_nvfp4_module(weight_shape, scale_shape, bias: bool, round_activations=False):
+def _static_nvfp4_module(
+    weight_shape, scale_shape, bias: bool, round_activations=False
+):
     """Build a one-entry resident NVFP4 linear for a non-routed weight."""
     import mlx.core as mx
     import mlx.nn as nn
 
     class StaticNVFP4Linear(nn.Module):
         """Represent one static NVFP4 projection as a one-entry bank."""
+
         def __init__(self):
             super().__init__()
             self.weight = mx.zeros((1,) + tuple(weight_shape), dtype=mx.uint32)
@@ -397,16 +401,20 @@ def _static_nvfp4_module(weight_shape, scale_shape, bias: bool, round_activation
             """Apply the sole NVFP4 bank entry at every input position."""
             indices = mx.zeros(x.shape[:-1] + (1,), dtype=mx.uint32)
             x = mx.expand_dims(x, (-2, -3))
-            x = _nvfp4_qmm(
-                x,
-                {
-                    "weight": self.weight,
-                    "scales": self.scales,
-                    "global_scale": self.global_scale,
-                },
-                self.input_global_scale if self._round_activations else None,
-                indices,
-            ).squeeze(-2).squeeze(-2)
+            x = (
+                _nvfp4_qmm(
+                    x,
+                    {
+                        "weight": self.weight,
+                        "scales": self.scales,
+                        "global_scale": self.global_scale,
+                    },
+                    self.input_global_scale if self._round_activations else None,
+                    indices,
+                )
+                .squeeze(-2)
+                .squeeze(-2)
+            )
             if "bias" in self:
                 x = x + self.bias
             return x
@@ -428,6 +436,7 @@ def _static_fp8_module(weight_shape, bias: bool):
         kernel takes E4M3 bytes and a power-of-two scale per 32 values, so the
         group scales are all 2^0 and the tensor scale multiplies the result.
         """
+
         def __init__(self):
             super().__init__()
             self.weight = mx.zeros((out_dims, in_dims // 4), dtype=mx.uint32)
@@ -437,7 +446,7 @@ def _static_fp8_module(weight_shape, bias: bool):
                 self.bias = mx.zeros((out_dims,))
 
         def __call__(self, x):
-            """Multiply by the packed weight, then apply the tensor scale and the bias."""
+            """Multiply by the FP8 weight, then apply the tensor scale and the bias."""
             y = mx.quantized_matmul(
                 x,
                 self.weight,
@@ -462,13 +471,13 @@ def _resident_sanitizer(
     round_activations: bool = False,
     fp8_kernels: bool = True,
 ):
-    """Build the function that replaces the model class's sanitize while a checkpoint loads."""
+    """Build the sanitize function the model class uses while a checkpoint loads."""
     import mlx.core as mx
     import mlx.nn as nn
     from mlx.utils import tree_flatten, tree_unflatten
 
     def sanitize(model, weights):
-        """Install the adapter's quantized modules and return the weights in their layout."""
+        """Install the adapter's quantized modules and return their weights."""
         if index.prefix:
             # The language model of a vision-language checkpoint. The vision
             # tensors stay on disk.
@@ -503,8 +512,7 @@ def _resident_sanitizer(
             scale_key = f"{static_prefix}.weight_scale"
             input_key = f"{static_prefix}.input_scale"
             rounding = round_activations and (
-                index.nvfp4_format(index.family.metadata_key(static_prefix))
-                == "nvfp4"
+                index.nvfp4_format(index.family.metadata_key(static_prefix)) == "nvfp4"
             )
             weight = weights.pop(weight_key).view(mx.uint32)
             scales = weights.pop(scale_key).view(mx.uint8)
@@ -573,13 +581,13 @@ def _resident_sanitizer(
                 )
                 weights[f"{prefix}.output_scale"] = scale.reshape(())
             else:
-                weights[key] = (
-                    mx.from_fp8(weight, dtype=mx.float32) * scale
-                ).astype(mx.bfloat16)
+                weights[key] = (mx.from_fp8(weight, dtype=mx.float32) * scale).astype(
+                    mx.bfloat16
+                )
         if replacements:
             model.update_modules(tree_unflatten(replacements))
 
-        weights = {
+        return {
             key: value
             for key, value in weights.items()
             if not key.endswith(
@@ -592,7 +600,6 @@ def _resident_sanitizer(
                 )
             )
         }
-        return weights
 
     return sanitize
 
@@ -628,9 +635,7 @@ def load_streaming_model(
     reader = ExpertReader(index, workers=workers)
     try:
         pools = {
-            layer: ExpertPool(
-                index, reader, layer, slots, expert_stats=expert_stats
-            )
+            layer: ExpertPool(index, reader, layer, slots, expert_stats=expert_stats)
             for layer in index.moe_layers
         }
         with _SANITIZER_LOCK:

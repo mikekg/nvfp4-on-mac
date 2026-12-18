@@ -1,7 +1,7 @@
 # Copyright (c) 2026 the nvfp4-stream authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The nvfp4-eval command: score a local checkpoint on GSM8K with lm-eval, in this process."""
+"""The nvfp4-eval command: score a local checkpoint on GSM8K with lm-eval."""
 
 from __future__ import annotations
 
@@ -79,25 +79,40 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Score a local checkpoint on five-shot GSM8K"
     )
-    parser.add_argument("--model", metavar="DIR", required=True, help="local Hugging Face checkpoint directory")
-    parser.add_argument("--limit", metavar="N", type=int, help="score only the first N questions")
     parser.add_argument(
-        "--max-tokens", metavar="N", type=int, default=512, help="tokens generated per question (default: 512)"
+        "--model",
+        metavar="DIR",
+        required=True,
+        help="local Hugging Face checkpoint directory",
     )
     parser.add_argument(
-        "--chat-template-args", metavar="JSON",
+        "--limit", metavar="N", type=int, help="score only the first N questions"
+    )
+    parser.add_argument(
+        "--max-tokens",
+        metavar="N",
+        type=int,
+        default=512,
+        help="tokens generated per question (default: 512)",
+    )
+    parser.add_argument(
+        "--chat-template-args",
+        metavar="JSON",
         type=json.loads,
         default={"enable_thinking": False},
-        help='JSON arguments for the chat template (default: \'{"enable_thinking": false}\')',
+        help="JSON arguments for the chat template "
+        "(default: '{\"enable_thinking\": false}')",
     )
     parser.add_argument(
-        "--output-dir", metavar="DIR",
+        "--output-dir",
+        metavar="DIR",
         type=Path,
         default=Path("eval-results"),
         help="directory for the scores, the answers and the resume file",
     )
     parser.add_argument(
-        "--prefill-chunk", metavar="N",
+        "--prefill-chunk",
+        metavar="N",
         type=int,
         help="prompt tokens processed at once (default: 512 with all experts "
         "in memory, else what one layer's expert cache holds)",

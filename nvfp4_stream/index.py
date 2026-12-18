@@ -13,11 +13,10 @@ import json
 import os
 import re
 import struct
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from math import prod
 from pathlib import Path
-from typing import Callable
-
 
 DTYPE_SIZE = {
     "BOOL": 1,
@@ -44,6 +43,7 @@ NVFP4_SCALE_DENOM = 6.0 * 448.0
 @dataclass(frozen=True)
 class TensorLoc:
     """Locate one tensor payload inside a safetensors shard."""
+
     path: str
     start: int
     nbytes: int
@@ -53,7 +53,7 @@ class TensorLoc:
 
 
 def _language_config(language: dict) -> dict:
-    """Return a vision-language checkpoint's llm_config as MLX-LM's nemotron_h config."""
+    """Return a vision-language checkpoint's llm_config as a nemotron_h config."""
     language = dict(language, model_type="nemotron_h")
     if language.get("time_step_limit"):
         # Transformers writes infinity as {"__float__": "Infinity"}.
@@ -97,6 +97,7 @@ def _qwen_metadata_key(prefix: str) -> str:
 @dataclass(frozen=True)
 class Family:
     """What differs between the model families the adapter runs."""
+
     # Returns the layer count and the layers that hold routed experts.
     layers: Callable[[dict], tuple[int, tuple[int, ...]]]
     # The key in config.json that holds the language model's config; "" is
@@ -307,7 +308,8 @@ class ModelOptIndex:
         if scales.dtype not in ("F8_E4M3", "F8_E4M3FN", "U8"):
             raise ValueError(f"{scales.name}: expected E4M3 bytes, got {scales.dtype}")
         if len(scales.shape) != 2 or weight.shape != (
-            scales.shape[0], scales.shape[1] * 8
+            scales.shape[0],
+            scales.shape[1] * 8,
         ):
             raise ValueError(f"{weight.name}: weight/scale shapes disagree")
         for part in ("weight_scale_2", "input_scale"):
@@ -332,7 +334,7 @@ class ModelOptIndex:
         )
 
     def expert_slot_bytes(self, layer: int) -> int:
-        """Count the bytes one routed expert of a layer takes in an expert-cache slot."""
+        """Count the bytes one routed expert of a layer takes in a cache slot."""
         return sum(
             loc.nbytes
             for projection in self.projections
@@ -352,13 +354,17 @@ class ModelOptIndex:
                 self.expert_formats[layer][projection] = format
                 weight = parts["weight"]
                 shapes[projection] = (weight.shape[0], weight.shape[1] * 2)
-                signature = {part: (loc.dtype, loc.shape) for part, loc in parts.items()}
+                signature = {
+                    part: (loc.dtype, loc.shape) for part, loc in parts.items()
+                }
                 for expert in range(self.num_experts):
                     prefix = self.expert_prefix(layer, expert, projection)
                     if f"{prefix}.bias" in self.tensors:
                         raise ValueError(f"{prefix}: expert bias is unsupported")
                     other = self.expert_parts(layer, expert, projection)
-                    if {part: (loc.dtype, loc.shape) for part, loc in other.items()} != signature:
+                    if {
+                        part: (loc.dtype, loc.shape) for part, loc in other.items()
+                    } != signature:
                         raise ValueError(f"{prefix}: expert tensor layouts differ")
             if shapes["up_proj"] != shapes["down_proj"][::-1]:
                 raise ValueError(f"layer {layer}: expert projection shapes disagree")

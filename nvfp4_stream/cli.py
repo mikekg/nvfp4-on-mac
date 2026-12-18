@@ -1,13 +1,13 @@
 # Copyright (c) 2026 the nvfp4-stream authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The nvfp4-stream command: check a checkpoint, generate from it, report run statistics."""
+"""The nvfp4-stream command: check a checkpoint, generate, report statistics."""
 
 from __future__ import annotations
 
 import argparse
-import os
 import json
+import os
 import time
 from pathlib import Path
 
@@ -20,10 +20,24 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Run a Nemotron ModelOpt (or other supported) checkpoint on MLX"
     )
-    parser.add_argument("--model", metavar="DIR", required=True, help="local Hugging Face checkpoint directory")
-    parser.add_argument("--prompt", metavar="TEXT", default="Hello", help="one user message (default: Hello)")
-    parser.add_argument("--output", metavar="FILE", type=Path, help="write generated text to this file")
-    parser.add_argument("--stats-output", metavar="FILE", type=Path, help="write run metrics as JSON")
+    parser.add_argument(
+        "--model",
+        metavar="DIR",
+        required=True,
+        help="local Hugging Face checkpoint directory",
+    )
+    parser.add_argument(
+        "--prompt",
+        metavar="TEXT",
+        default="Hello",
+        help="one user message (default: Hello)",
+    )
+    parser.add_argument(
+        "--output", metavar="FILE", type=Path, help="write generated text to this file"
+    )
+    parser.add_argument(
+        "--stats-output", metavar="FILE", type=Path, help="write run metrics as JSON"
+    )
     parser.add_argument(
         "--verbose",
         action=argparse.BooleanOptionalAction,
@@ -44,16 +58,22 @@ def _parser() -> argparse.ArgumentParser:
         help="report per-run expert-cache statistics",
     )
     parser.add_argument(
-        "--max-tokens", metavar="N", type=int, default=1, help="tokens to generate (default: 1)"
+        "--max-tokens",
+        metavar="N",
+        type=int,
+        default=1,
+        help="tokens to generate (default: 1)",
     )
     parser.add_argument(
-        "--prefill-chunk", metavar="N",
+        "--prefill-chunk",
+        metavar="N",
         type=int,
         help="prompt tokens processed at once (default: 2048 with all experts "
         "in memory, else what one layer's expert cache holds)",
     )
     parser.add_argument(
-        "--expert-budget-gib", metavar="GIB",
+        "--expert-budget-gib",
+        metavar="GIB",
         type=float,
         default=8.0,
         help="memory for the expert cache in stream mode (default: 8)",
@@ -67,16 +87,31 @@ def _parser() -> argparse.ArgumentParser:
         "(default: auto, resident when the checkpoint fits in memory)",
     )
     parser.add_argument(
-        "--workers", metavar="N", type=int, default=6, help="threads that read experts (default: 6)"
+        "--workers",
+        metavar="N",
+        type=int,
+        default=6,
+        help="threads that read experts (default: 6)",
     )
     parser.add_argument(
-        "--device", choices=("metal", "cpu"), default="metal", help="MLX device (default: metal)"
+        "--device",
+        choices=("metal", "cpu"),
+        default="metal",
+        help="MLX device (default: metal)",
     )
     parser.add_argument(
-        "--temp", metavar="FLOAT", type=float, default=0.0, help="sampling temperature (default: 0, greedy)"
+        "--temp",
+        metavar="FLOAT",
+        type=float,
+        default=0.0,
+        help="sampling temperature (default: 0, greedy)",
     )
     parser.add_argument(
-        "--top-p", metavar="FLOAT", type=float, default=1.0, help="nucleus sampling threshold (default: 1)"
+        "--top-p",
+        metavar="FLOAT",
+        type=float,
+        default=1.0,
+        help="nucleus sampling threshold (default: 1)",
     )
     parser.add_argument(
         "--raw-prompt", action="store_true", help="skip the chat template"
@@ -98,7 +133,8 @@ def _parser() -> argparse.ArgumentParser:
         help="print the checkpoint summary and exit without loading",
     )
     parser.add_argument(
-        "--mlx-cache-gib", metavar="GIB",
+        "--mlx-cache-gib",
+        metavar="GIB",
         type=float,
         default=0.5,
         help="limit of MLX's buffer cache (default: 0.5)",
@@ -124,13 +160,17 @@ def _parser() -> argparse.ArgumentParser:
         help="--no-fp8-kernels expands FP8 weights to BF16 while loading",
     )
     parser.add_argument(
-        "--runs", metavar="N", type=int, default=1, help="generate this many times in one process (default: 1)"
+        "--runs",
+        metavar="N",
+        type=int,
+        default=1,
+        help="generate this many times in one process (default: 1)",
     )
     return parser
 
 
 def main(argv=None) -> None:
-    """Check a local checkpoint, print its summary, then generate and print run statistics."""
+    """Check a local checkpoint, then generate and report run statistics."""
     args = _parser().parse_args(argv)
     if args.runs < 1:
         raise SystemExit("--runs must be at least 1")
@@ -154,13 +194,9 @@ def main(argv=None) -> None:
             "--compile-model needs a Nemotron-H checkpoint in resident expert mode"
         )
     # A compiled decode step already contains the expert computation.
-    compile_experts = (
-        args.compile and bool(index.moe_layers) and not args.compile_model
-    )
+    compile_experts = args.compile and bool(index.moe_layers) and not args.compile_model
     summary["expert_mode"] = expert_mode
-    summary["format"] = index.quant_algo or index.config.get(
-        "torch_dtype", "unknown"
-    )
+    summary["format"] = index.quant_algo or index.config.get("torch_dtype", "unknown")
     summary["compile"] = compile_experts
     summary["compile_model"] = args.compile_model
     summary["round_activations"] = args.round_activations
@@ -203,9 +239,7 @@ def main(argv=None) -> None:
         if compile_experts:
             for layer, pool in pools.items():
                 expert = routed_mlp(index, model, layer).switch_mlp
-                expert._forward = mx.compile(
-                    expert._forward, inputs=pool.tensors
-                )
+                expert._forward = mx.compile(expert._forward, inputs=pool.tensors)
         prompt = args.prompt
         if not args.raw_prompt and tokenizer.has_chat_template:
             prompt = tokenizer.apply_chat_template(

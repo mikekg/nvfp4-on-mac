@@ -98,7 +98,11 @@ def run(device) -> None:
         assert expert_plan(index, "resident", resident_chunk=512).prefill_chunk == 512
         slot_gib = index.expert_summary["bytes_per_slot_set"] / (1 << 30)
         assert expert_plan(index, "stream", 3.5 * slot_gib) == ("stream", 3, 1)
-        assert expert_plan(index, "stream", 99.0) == ("stream", experts, experts // top_k)
+        assert expert_plan(index, "stream", 99.0) == (
+            "stream",
+            experts,
+            experts // top_k,
+        )
         try:
             expert_plan(index, "stream", 1.5 * slot_gib)
             raise AssertionError("a budget under top-k slots must be refused")
@@ -145,7 +149,9 @@ def run(device) -> None:
         omni_index = ModelOptIndex(omni_path)
         assert omni_index.tensors.keys() == index.tensors.keys()
         assert (omni_index.moe_layers, omni_index.num_experts, omni_index.top_k) == (
-            index.moe_layers, index.num_experts, index.top_k
+            index.moe_layers,
+            index.num_experts,
+            index.top_k,
         )
         assert omni_index.expert_formats == {
             0: {"up_proj": "nvfp4_w4a16", "down_proj": "nvfp4_w4a16"}
@@ -158,7 +164,8 @@ def run(device) -> None:
         w4a16_path.mkdir()
         (w4a16_path / "config.json").write_text((path / "config.json").read_text())
         weights_only = {
-            key: value for key, value in source.items()
+            key: value
+            for key, value in source.items()
             if not key.endswith(".input_scale")
         }
         mx.save_safetensors(
@@ -169,14 +176,22 @@ def run(device) -> None:
             (
                 {
                     key.removesuffix(".weight"): {"quant_algo": "W4A16_NVFP4"}
-                    for key in weights_only if key.endswith(".weight")
+                    for key in weights_only
+                    if key.endswith(".weight")
                 },
                 {0: {"up_proj": "nvfp4_w4a16", "down_proj": "nvfp4_w4a16"}},
             ),
             ({}, None),
         ):
             quant_path.write_text(
-                json.dumps({"quantization": {"quant_algo": "MIXED_PRECISION", "quantized_layers": layers}})
+                json.dumps(
+                    {
+                        "quantization": {
+                            "quant_algo": "MIXED_PRECISION",
+                            "quantized_layers": layers,
+                        }
+                    }
+                )
             )
             try:
                 w4a16_index = ModelOptIndex(w4a16_path)
@@ -202,9 +217,7 @@ def run(device) -> None:
 
         reader = ExpertReader(index)
         try:
-            stats_pool = ExpertPool(
-                index, reader, layer=0, slots=2, expert_stats=True
-            )
+            stats_pool = ExpertPool(index, reader, layer=0, slots=2, expert_stats=True)
             stats_pool.ensure([0, 1])
             stats_pool.ensure([2], generation=True)
             stats_pool.ensure([0, 2], generation=True)
@@ -215,9 +228,7 @@ def run(device) -> None:
             assert 0 < stats["generation_bytes_read"] < stats["bytes_read"]
             assert stats["cold_misses"] == 3
             assert stats["capacity_misses"] == 1
-            assert stats["misses"] == (
-                stats["cold_misses"] + stats["capacity_misses"]
-            )
+            assert stats["misses"] == (stats["cold_misses"] + stats["capacity_misses"])
             assert stats["unique_experts_accessed"] == 3
             assert stats["experts_loaded"] == 2
 
@@ -229,9 +240,7 @@ def run(device) -> None:
             assert stats["cold_misses"] == 0
             assert stats["unique_experts_accessed"] == 1
 
-            pool = ExpertPool(
-                index, reader, layer=0, slots=experts, expert_stats=True
-            )
+            pool = ExpertPool(index, reader, layer=0, slots=experts, expert_stats=True)
             module = _expert_module(pool, round_activations=True)
             module._forward = mx.compile(module._forward, inputs=pool.tensors)
             x = mx.random.normal((1, 1, dims), dtype=mx.bfloat16)
@@ -327,44 +336,58 @@ def run(device) -> None:
             fp8.scales = mx.full((dims, 2 * dims // 32), 127, dtype=mx.uint8)
             fp8.output_scale = fp8_scale
             fp8_x = mx.random.normal((1, 3, 2 * dims), key=fp8_keys[1])
-            fp8_expected = fp8_x @ (mx.from_fp8(fp8_bytes, dtype=mx.float32) * fp8_scale).T
+            fp8_expected = (
+                fp8_x @ (mx.from_fp8(fp8_bytes, dtype=mx.float32) * fp8_scale).T
+            )
             assert mx.allclose(fp8(fp8_x), fp8_expected, rtol=1e-4, atol=1e-4).item()
         finally:
             reader.close()
 
         qwen_path = Path(tmp) / "qwen-moe"
         qwen_path.mkdir()
-        (qwen_path / "config.json").write_text(json.dumps({
-            "model_type": "qwen3_5_moe",
-            "text_config": {
-                "num_hidden_layers": 1, "num_experts": experts,
-                "num_experts_per_tok": 1,
-            },
-        }))
-        (qwen_path / "hf_quant_config.json").write_text(json.dumps({
-            "quantization": {
-                "quant_algo": "MIXED_PRECISION",
-                "quantized_layers": {
-                    "model.language_model.layers.0.mlp.experts": {
-                        "quant_algo": "W4A16_NVFP4",
+        (qwen_path / "config.json").write_text(
+            json.dumps(
+                {
+                    "model_type": "qwen3_5_moe",
+                    "text_config": {
+                        "num_hidden_layers": 1,
+                        "num_experts": experts,
+                        "num_experts_per_tok": 1,
                     },
-                },
-            },
-        }))
+                }
+            )
+        )
+        (qwen_path / "hf_quant_config.json").write_text(
+            json.dumps(
+                {
+                    "quantization": {
+                        "quant_algo": "MIXED_PRECISION",
+                        "quantized_layers": {
+                            "model.language_model.layers.0.mlp.experts": {
+                                "quant_algo": "W4A16_NVFP4",
+                            },
+                        },
+                    },
+                }
+            )
+        )
         qwen_source = {
-            key.replace("backbone.layers.0.mixer", "model.language_model.layers.0.mlp"): value
+            key.replace(
+                "backbone.layers.0.mixer", "model.language_model.layers.0.mlp"
+            ): value
             for key, value in source.items()
         }
         for expert in range(experts):
             for part in ("weight", "weight_scale", "weight_scale_2", "input_scale"):
-                qwen_source[f"model.language_model.layers.0.mlp.experts.{expert}.gate_proj.{part}"] = (
-                    source[f"backbone.layers.0.mixer.experts.{(expert + 1) % experts}.up_proj.{part}"]
-                )
+                shifted = (expert + 1) % experts
+                qwen_source[
+                    f"model.language_model.layers.0.mlp.experts.{expert}.gate_proj.{part}"
+                ] = source[f"backbone.layers.0.mixer.experts.{shifted}.up_proj.{part}"]
             # W4A16 must ignore differing activation scales across experts.
             for projection in ("gate_proj", "up_proj", "down_proj"):
-                qwen_source[f"model.language_model.layers.0.mlp.experts.{expert}.{projection}.input_scale"] = (
-                    mx.array([expert + 1.0])
-                )
+                qwen_source[
+                    f"model.language_model.layers.0.mlp.experts.{expert}.{projection}.input_scale"
+                ] = mx.array([expert + 1.0])
         mx.save_safetensors(str(qwen_path / "model.safetensors"), qwen_source)
         qwen_index = ModelOptIndex(qwen_path)
         assert set(qwen_index.expert_formats[0].values()) == {"nvfp4_w4a16"}
@@ -374,7 +397,7 @@ def run(device) -> None:
             indices = mx.array([[[0], [1]]], dtype=mx.uint32)
             expected = []
             for token, expert in enumerate((0, 1)):
-                value = x[:, token:token + 1]
+                value = x[:, token : token + 1]
                 gate = value @ dense[(expert + 1) % experts]["up_proj"].T
                 up = value @ dense[expert]["up_proj"].T
                 expected.append((nn.silu(gate) * up) @ dense[expert]["down_proj"].T)
@@ -400,8 +423,10 @@ def run(device) -> None:
         quant_config = json.loads(quant_path.read_text())
         for layers, message in (
             ({}, "missing NVFP4 quantization metadata"),
-            ({"model.language_model.layers.0.mlp.experts": {"quant_algo": "FP8"}},
-             "unsupported NVFP4 algorithm"),
+            (
+                {"model.language_model.layers.0.mlp.experts": {"quant_algo": "FP8"}},
+                "unsupported NVFP4 algorithm",
+            ),
         ):
             quant_config["quantization"]["quantized_layers"] = layers
             quant_path.write_text(json.dumps(quant_config))

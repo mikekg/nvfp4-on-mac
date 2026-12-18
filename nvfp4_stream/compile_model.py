@@ -27,7 +27,7 @@ def _static_kv_cache_class():
             self._pos = None
 
         def update_and_fetch(self, keys, values):
-            """Store one step's keys and values and return the cached keys and values."""
+            """Store one step's keys and values and return all cached ones."""
             if self.static is None:
                 if self.keys is None:
                     shape = keys.shape[:2] + (self.capacity,)
@@ -94,9 +94,11 @@ def enable_model_compile(model, capacity: int) -> None:
             if isinstance(entry, ArraysCache):
                 if any(item is None for item in entry.cache):
                     return False
-            elif not isinstance(entry, static_kv) or entry.keys is None:
-                return False
-            elif entry.offset >= entry.keys.shape[2]:
+            elif (
+                not isinstance(entry, static_kv)
+                or entry.keys is None
+                or entry.offset >= entry.keys.shape[2]
+            ):
                 return False
         return True
 

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 the nvfp4-stream authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Read routed experts from the checkpoint's safetensors with parallel positional I/O."""
+"""Read routed experts from the checkpoint's safetensors with parallel I/O."""
 
 from __future__ import annotations
 
@@ -75,16 +75,19 @@ class ExpertReader:
 
     def _read_ranges(self, requests) -> dict:
         """Execute planned spans and split their bytes into requested views."""
+
         def read_span(span):
             """Read one planned shard span with positional I/O."""
             path, start, size, members = span
             data = os.pread(self._fd(path), size, start)
             if len(data) != size:
-                raise IOError(f"short read {len(data)}/{size} at {start} in {path}")
+                raise OSError(f"short read {len(data)}/{size} at {start} in {path}")
             return data, members
 
         output = {}
-        futures = [self._executor.submit(read_span, span) for span in self._plan(requests)]
+        futures = [
+            self._executor.submit(read_span, span) for span in self._plan(requests)
+        ]
         for future in futures:
             data, members = future.result()
             view = memoryview(data)
@@ -107,7 +110,7 @@ class ExpertReader:
         return np.frombuffer(raw, dtype=np.uint8).reshape(loc.shape)
 
     @staticmethod
-    def _global_scale_value(raw: memoryview, loc: TensorLoc) -> np.float32:
+    def _global_scale_value(raw: memoryview) -> np.float32:
         """Convert a ModelOpt NVFP4 scalar scale to MLX's amax convention."""
         return np.float32(
             np.frombuffer(raw, dtype="<f4", count=1)[0] * NVFP4_SCALE_DENOM
@@ -146,13 +149,11 @@ class ExpertReader:
                         locations[key + ("weight_scale",)],
                     ),
                     global_scale=self._global_scale_value(
-                        raw[key + ("weight_scale_2",)],
-                        locations[key + ("weight_scale_2",)],
+                        raw[key + ("weight_scale_2",)]
                     ),
                     # A W4A16 export has no activation scale.
                     input_global_scale=self._global_scale_value(
-                        raw[key + ("input_scale",)],
-                        locations[key + ("input_scale",)],
+                        raw[key + ("input_scale",)]
                     )
                     if key + ("input_scale",) in raw
                     else None,
@@ -161,7 +162,7 @@ class ExpertReader:
         return output
 
     def read_experts(self, layer: int, experts: list[int]) -> dict:
-        """Read the given experts of a layer as MLX arrays, in the layout of a cache slot."""
+        """Read the given experts of a layer as MLX arrays, laid out as cache slots."""
         import mlx.core as mx
 
         arrays = self.read_experts_numpy(layer, experts)
