@@ -22,9 +22,6 @@ RUN        := $(VENV)/bin/nvfp4-stream --verbose $(if $(ROUND_ACTIVATIONS),--rou
 	$(if $(NO_FP8_KERNELS),--no-fp8-kernels)
 
 MLX_LM_DIR := mlx-lm
-# MLX_LM_REF=<commit, tag or branch> selects the mlx-lm revision of a fresh
-# clone (default: main).
-MLX_LM_REF ?=
 EXPERT_BUDGET_GIB := 8
 RERUN_COMPILED ?= 2
 RERUN_INTERPRETED ?= 2
@@ -57,8 +54,7 @@ $(VENV)/bin/python3:
 
 install: $(VENV)/bin/python3
 	@if [ ! -d "$(MLX_LM_DIR)" ]; then \
-		git clone https://github.com/ml-explore/mlx-lm.git $(MLX_LM_DIR) && \
-		{ [ -z "$(MLX_LM_REF)" ] || git -C $(MLX_LM_DIR) checkout -q $(MLX_LM_REF); }; \
+		git clone https://github.com/ml-explore/mlx-lm.git $(MLX_LM_DIR); \
 	fi
 	$(PIP) install -q -e $(MLX_LM_DIR)
 	$(PIP) install -q -e .
