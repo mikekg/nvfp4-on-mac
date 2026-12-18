@@ -10,5 +10,10 @@ Apple M3 Pro, 36 GiB unified memory. One request, 500 generated tokens.
 | Nemotron 3.5 Bolt 74B | 74.04 B | 22.39 GB | 21.66 | 48.37 | 23.22 GB | 0 GB | n/a | 91.43% / 92.42% |
 | Nemotron 3.5 Super VL 120B | 120.67 B | 71.53 GB | 2.42 | 2.59 | 17.35 GB | 1.09 GB | 60.1% | n/a |
 
-Nemotron 3.5 Super VL 120B holds 69 of the 512 experts of each layer in an
-8 GiB cache and reads the others from the SSD as the router selects them.
+Nemotron 3.5 Super VL 120B runs with its experts streamed from the SSD. Its 40
+MoE layers hold 63.4 GB of routed experts: 512 per layer, 3.1 MB each, of which
+a token uses 22 per layer. The expert cache (`--expert-budget-gib`, 8 GiB) is
+divided evenly among the layers, which gives each layer room for 69 experts,
+and evicts the least recently used expert when a layer is full. Of the 880
+experts a token selects, 60.1% were in the cache; the other 351 were read from
+the SSD, 1.09 GB per token.
