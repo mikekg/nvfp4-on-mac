@@ -13,10 +13,3 @@ Apple M3 Pro, 36 GiB unified memory. One request, 500 generated tokens.
 
 The two 120B models hold 69 of the 512 experts of each layer in an 8 GiB
 cache and read the others from the SSD as the router selects them.
-
-Nemotron 3.5 Bolt on other machines:
-
-| Machine | Generation, tok/sec | Source |
-|---|---|---|
-| RTX Spark (Surface Laptop Ultra, 128 GB) | 83.99 | [NVIDIA technical report](https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-Technical-Report.pdf) |
-| Apple M4 Max, 128 GB | 59 to 60 | [txgsync model card](https://huggingface.co/txgsync/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-MLX) |
