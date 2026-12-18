@@ -8,16 +8,20 @@ NVFP4 checkpoints:
 
 - [Nemotron 3.5 Lightning 30B](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4)
 - [Nemotron 3.5 Super VL 120B](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4) (its language model)
+- [Nemotron 3.5 Bolt 74B](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB) (its language model; 2-bit IQ2_XXS experts with NVFP4); see [Nemotron 3.5 Bolt](#nemotron-35-bolt)
 - [Nemotron 3 Nano 30B](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-NVFP4)
 - [Nemotron 3 Super 120B](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4)
 - [Qwen3.6 35B](https://huggingface.co/nvidia/Qwen3.6-35B-A3B-NVFP4) (its language model)
 - [Llama 3.1 8B](https://huggingface.co/nvidia/Llama-3.1-8B-Instruct-NVFP4)
 
-- Nemotron 3 Super 120B and Nemotron 3.5 Super VL 120B (its language model)
-- Nemotron 3 Nano 30B, Nemotron 3.5 Lightning 30B and Nemotron 3 Nano 4B (FP8)
-- Nemotron 3.5 Bolt 74B (its language model); see [Nemotron 3.5 Bolt](#nemotron-35-bolt)
-- Qwen3.6-35B-A3B-NVFP4 (its text model)
-- Llama 3.1 8B in NVFP4, FP8 and BF16, and Qwen2.5
+Other formats:
+
+- [Nemotron 3 Nano 4B (FP8)](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Nano-4B-FP8)
+- [Llama 3.1 8B (FP8)](https://huggingface.co/nvidia/Llama-3.1-8B-Instruct-FP8), Llama 3.1 8B and Qwen2.5 in BF16
+
+NVFP4 is an adaptive 4-bit floating point format with per-block scaling. To
+see it run on a GPU, including the free Colab T4 tier, see
+[nvfp4-on-turing](https://github.com/mikekg/nvfp4-on-turing).
 
 A checkpoint that fits in unified memory is loaded whole. A larger one keeps
 its routed experts on the SSD and holds the most recently used ones in a
