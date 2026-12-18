@@ -15,9 +15,7 @@ from .index import ModelOptIndex
 from .runtime import expert_plan, routed_mlp
 
 
-def add_model_options(
-    parser: argparse.ArgumentParser, max_tokens: int, resident_chunk: int
-) -> None:
+def add_model_options(parser: argparse.ArgumentParser, resident_chunk: int) -> None:
     """Add the options nvfp4-stream and nvfp4-eval share."""
     parser.add_argument(
         "--model",
@@ -29,8 +27,8 @@ def add_model_options(
         "--max-tokens",
         metavar="N",
         type=int,
-        default=max_tokens,
-        help=f"tokens to generate per answer (default: {max_tokens})",
+        default=4096,
+        help="most tokens to generate per answer (default: 4096)",
     )
     parser.add_argument(
         "--think",
@@ -75,6 +73,12 @@ def add_model_options(
         help="threads that read experts (default: 6)",
     )
     parser.add_argument(
+        "--device",
+        choices=("metal", "cpu"),
+        default="metal",
+        help="MLX device (default: metal)",
+    )
+    parser.add_argument(
         "--mlx-cache-gib",
         metavar="GIB",
         type=float,
@@ -93,26 +97,13 @@ def add_model_options(
         help="--no-fp8-kernels expands FP8 weights to BF16 while loading",
     )
     parser.add_argument(
-        "--trust-remote-code",
+        "--compile", action="store_true", help="compile NVFP4 expert compute with MLX"
+    )
+    parser.add_argument(
+        "--compile-model",
         action="store_true",
-        help="let the tokenizer run code from the checkpoint",
-    )
-
-
-def _parser() -> argparse.ArgumentParser:
-    """Build the nvfp4-stream command line."""
-    parser = argparse.ArgumentParser(
-        description="Run a Nemotron ModelOpt (or other supported) checkpoint on MLX"
-    )
-    add_model_options(parser, max_tokens=1, resident_chunk=2048)
-    parser.add_argument(
-        "--prompt",
-        metavar="TEXT",
-        default="Hello",
-        help="one user message (default: Hello)",
-    )
-    parser.add_argument(
-        "--output", metavar="FILE", type=Path, help="write generated text to this file"
+        help="compile the whole one-token decode step "
+        "(Nemotron-H checkpoints that fit in memory)",
     )
     parser.add_argument(
         "--stats-output", metavar="FILE", type=Path, help="write run metrics as JSON"
@@ -129,18 +120,72 @@ def _parser() -> argparse.ArgumentParser:
         help="print prompt and generation tok/sec on one line after the text",
     )
     parser.add_argument(
-        "--quiet-inference", action="store_true", help="suppress generated text"
-    )
-    parser.add_argument(
         "--expert-stats",
         action="store_true",
         help="report per-run expert-cache statistics",
     )
     parser.add_argument(
-        "--device",
-        choices=("metal", "cpu"),
-        default="metal",
-        help="MLX device (default: metal)",
+        "--trust-remote-code",
+        action="store_true",
+        help="let the tokenizer run code from the checkpoint",
+    )
+
+
+def compile_experts(args, index: ModelOptIndex, expert_mode: str) -> bool:
+    """Check --compile-model and return whether --compile applies."""
+    if args.compile_model and (
+        not index.family.compile_model or expert_mode != "resident"
+    ):
+        raise SystemExit(
+            "--compile-model needs a Nemotron-H checkpoint in resident expert mode"
+        )
+    # A compiled decode step already contains the expert computation.
+    return args.compile and bool(index.moe_layers) and not args.compile_model
+
+
+def enable_compile(args, index: ModelOptIndex, model, pools, positions: int) -> None:
+    """Compile what --compile or --compile-model asks for on a loaded model.
+
+    ``positions`` is the prompt plus the generated tokens the compiled decode
+    step holds before its attention buffers grow.
+    """
+    import mlx.core as mx
+
+    if args.compile_model:
+        from .compile_model import enable_model_compile
+
+        enable_model_compile(model, capacity=-(-positions // 64) * 64)
+    elif args.compile:
+        for layer, pool in pools.items():
+            expert = routed_mlp(index, model, layer).switch_mlp
+            expert._forward = mx.compile(expert._forward, inputs=pool.tensors)
+
+
+def speed_line(stats: dict) -> str:
+    """Format the prompt and generation speeds of --speed."""
+    return (
+        f"prompt_tps: {stats['prompt_tps']:.3g} tok/sec; "
+        f"generate_tps: {stats['generation_tps']:.3g} tok/sec"
+    )
+
+
+def _parser() -> argparse.ArgumentParser:
+    """Build the nvfp4-stream command line."""
+    parser = argparse.ArgumentParser(
+        description="Run a Nemotron ModelOpt (or other supported) checkpoint on MLX"
+    )
+    add_model_options(parser, resident_chunk=2048)
+    parser.add_argument(
+        "--prompt",
+        metavar="TEXT",
+        default="Hello",
+        help="one user message (default: Hello)",
+    )
+    parser.add_argument(
+        "--output", metavar="FILE", type=Path, help="write generated text to this file"
+    )
+    parser.add_argument(
+        "--quiet-inference", action="store_true", help="suppress generated text"
     )
     parser.add_argument(
         "--temp",
@@ -163,15 +208,6 @@ def _parser() -> argparse.ArgumentParser:
         "--check-only",
         action="store_true",
         help="print the checkpoint summary and exit without loading",
-    )
-    parser.add_argument(
-        "--compile", action="store_true", help="compile NVFP4 expert compute with MLX"
-    )
-    parser.add_argument(
-        "--compile-model",
-        action="store_true",
-        help="compile the whole one-token decode step "
-        "(Nemotron-H checkpoints that fit in memory)",
     )
     parser.add_argument(
         "--runs",
@@ -201,17 +237,10 @@ def main(argv=None) -> None:
     except (FileNotFoundError, KeyError, ValueError) as error:
         raise SystemExit(str(error)) from error
     expert_mode = plan.mode
-    if args.compile_model and (
-        not index.family.compile_model or expert_mode != "resident"
-    ):
-        raise SystemExit(
-            "--compile-model needs a Nemotron-H checkpoint in resident expert mode"
-        )
-    # A compiled decode step already contains the expert computation.
-    compile_experts = args.compile and bool(index.moe_layers) and not args.compile_model
+    compiled_experts = compile_experts(args, index, expert_mode)
     summary["expert_mode"] = expert_mode
     summary["format"] = index.quant_algo or index.config.get("torch_dtype", "unknown")
-    summary["compile"] = compile_experts
+    summary["compile"] = compiled_experts
     summary["compile_model"] = args.compile_model
     summary["round_activations"] = args.round_activations
     summary["fp8_kernels"] = args.fp8_kernels
@@ -250,10 +279,6 @@ def main(argv=None) -> None:
         fp8_kernels=args.fp8_kernels,
     ) as (model, tokenizer, pools, reader):
         load_seconds = time.perf_counter() - started
-        if compile_experts:
-            for layer, pool in pools.items():
-                expert = routed_mlp(index, model, layer).switch_mlp
-                expert._forward = mx.compile(expert._forward, inputs=pool.tensors)
         prompt = args.prompt
         if not args.raw_prompt and tokenizer.has_chat_template:
             prompt = tokenizer.apply_chat_template(
@@ -263,14 +288,12 @@ def main(argv=None) -> None:
                 **args.chat_template_args,
                 **({} if args.think else {"enable_thinking": False}),
             )
-        if args.compile_model:
-            from .compile_model import enable_model_compile
-
-            prompt_tokens = len(
-                tokenizer.encode(prompt) if isinstance(prompt, str) else prompt
-            )
-            positions = prompt_tokens + max(args.max_tokens, 0) + 1
-            enable_model_compile(model, capacity=-(-positions // 64) * 64)
+        prompt_tokens = len(
+            tokenizer.encode(prompt) if isinstance(prompt, str) else prompt
+        )
+        enable_compile(
+            args, index, model, pools, prompt_tokens + min(args.max_tokens, 1024) + 1
+        )
         sampler = make_sampler(temp=args.temp, top_p=args.top_p)
         run_stats = []
         for run in range(1, args.runs + 1):
@@ -303,7 +326,7 @@ def main(argv=None) -> None:
             stats = aggregate_stats(pools, reader, args.expert_stats)
             stats.update(
                 run=run,
-                compile=compile_experts,
+                compile=compiled_experts,
                 compile_model=args.compile_model,
                 prompt_tokens=response.prompt_tokens,
                 prompt_tps=response.prompt_tps,
@@ -317,10 +340,7 @@ def main(argv=None) -> None:
             )
             run_stats.append(stats)
             if args.speed:
-                print(
-                    f"prompt_tps: {response.prompt_tps:.3g} tok/sec; "
-                    f"generate_tps: {response.generation_tps:.3g} tok/sec"
-                )
+                print(speed_line(stats))
             if args.verbose:
                 print(json.dumps(stats, indent=2))
         if args.stats_output:

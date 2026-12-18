@@ -21,7 +21,12 @@ def run():
         seen.append(kwargs)
         for count, piece in enumerate(pieces, 1):
             yield SimpleNamespace(
-                text=piece, prompt_tokens=len(prompt), generation_tokens=count
+                text=piece,
+                prompt_tokens=len(prompt),
+                generation_tokens=count,
+                prompt_tps=1.0,
+                generation_tps=1.0,
+                peak_memory=0.0,
             )
 
     evaluate.stream_generate = fake_stream
