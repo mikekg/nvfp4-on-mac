@@ -20,6 +20,7 @@
 | `--temp FLOAT` | Sampling temperature; default `0` |
 | `--top-p FLOAT` | Nucleus-sampling probability; default `1` |
 | `--raw-prompt` | Bypass the checkpoint chat template |
+| `--no-think` | Ask the chat template for an answer without thinking |
 | `--trust-remote-code` | Allow Hugging Face remote code while loading |
 | `--check-only` | Validate and summarize the checkpoint without loading the model |
 | `--mlx-cache-gib GIB` | MLX cache limit; default `0.5` GiB |

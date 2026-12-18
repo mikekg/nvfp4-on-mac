@@ -81,6 +81,11 @@ def _parser() -> argparse.ArgumentParser:
         "--raw-prompt", action="store_true", help="skip the chat template"
     )
     parser.add_argument(
+        "--no-think",
+        action="store_true",
+        help="ask the chat template for an answer without thinking",
+    )
+    parser.add_argument(
         "--trust-remote-code",
         action="store_true",
         help="let the tokenizer run code from the checkpoint",
@@ -202,6 +207,7 @@ def main(argv=None) -> None:
                 [{"role": "user", "content": prompt}],
                 add_generation_prompt=True,
                 return_dict=False,
+                **({"enable_thinking": False} if args.no_think else {}),
             )
         if args.compile_model:
             from .compile_model import enable_model_compile
