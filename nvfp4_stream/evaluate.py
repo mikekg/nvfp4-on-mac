@@ -19,6 +19,7 @@ from mlx_lm.generate import stream_generate
 from mlx_lm.sample_utils import make_sampler
 from tqdm import tqdm
 
+from .cli import add_model_options
 from .index import ModelOptIndex
 from .runtime import expert_plan, streaming_model
 
@@ -79,29 +80,9 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Score a local checkpoint on five-shot GSM8K"
     )
-    parser.add_argument(
-        "--model",
-        metavar="DIR",
-        required=True,
-        help="local Hugging Face checkpoint directory",
-    )
+    add_model_options(parser, max_tokens=4096, resident_chunk=512)
     parser.add_argument(
         "--limit", metavar="N", type=int, help="score only the first N questions"
-    )
-    parser.add_argument(
-        "--max-tokens",
-        metavar="N",
-        type=int,
-        default=512,
-        help="tokens generated per question (default: 512)",
-    )
-    parser.add_argument(
-        "--chat-template-args",
-        metavar="JSON",
-        type=json.loads,
-        default={"enable_thinking": False},
-        help="JSON arguments for the chat template "
-        "(default: '{\"enable_thinking\": false}')",
     )
     parser.add_argument(
         "--output-dir",
@@ -109,47 +90,6 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path("eval-results"),
         help="directory for the scores, the answers and the resume file",
-    )
-    parser.add_argument(
-        "--prefill-chunk",
-        metavar="N",
-        type=int,
-        help="prompt tokens processed at once (default: 512 with all experts "
-        "in memory, else what one layer's expert cache holds)",
-    )
-    # The options of nvfp4-stream.
-    parser.add_argument(
-        "--mlx-cache-gib",
-        metavar="GIB",
-        type=float,
-        default=0.5,
-        help="limit of MLX's buffer cache (default: 0.5)",
-    )
-    parser.add_argument(
-        "--expert-budget-gib",
-        metavar="GIB",
-        type=float,
-        default=8.0,
-        help="memory for the expert cache in stream mode (default: 8)",
-    )
-    parser.add_argument(
-        "--expert-mode",
-        choices=("auto", "resident", "stream"),
-        default="auto",
-        help="resident holds every routed expert in memory, stream reads "
-        "experts from the checkpoint as the router selects them "
-        "(default: auto, resident when the checkpoint fits in memory)",
-    )
-    parser.add_argument(
-        "--round-activations",
-        action="store_true",
-        help="round activations to NVFP4 before each NVFP4 matmul",
-    )
-    parser.add_argument(
-        "--fp8-kernels",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="--no-fp8-kernels expands FP8 weights to BF16 while loading",
     )
     return parser
 
@@ -176,11 +116,16 @@ def main(argv=None) -> None:
         index,
         expert_budget_gib=args.expert_budget_gib,
         expert_mode=expert_mode,
+        workers=args.workers,
+        trust_remote_code=args.trust_remote_code,
         round_activations=args.round_activations,
         fp8_kernels=args.fp8_kernels,
     ) as (model, tokenizer, _, _):
         lm = AdapterLM(model, tokenizer, args.max_tokens, prefill_chunk)
-        AdapterLM.apply_chat_template = chat_template_fn(**args.chat_template_args)
+        AdapterLM.apply_chat_template = chat_template_fn(
+            **args.chat_template_args,
+            **({} if args.think else {"enable_thinking": False}),
+        )
         results = lm_eval.simple_evaluate(
             model=lm,
             tasks=["gsm8k"],
@@ -195,6 +140,7 @@ def main(argv=None) -> None:
         "expert_mode": expert_mode,
         "round_activations": args.round_activations,
         "fp8_kernels": args.fp8_kernels,
+        "think": args.think,
         "chat_template_args": args.chat_template_args,
         "max_tokens": args.max_tokens,
         "prefill_chunk": prefill_chunk,

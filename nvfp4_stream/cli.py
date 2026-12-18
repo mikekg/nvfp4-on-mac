@@ -15,17 +15,96 @@ from .index import ModelOptIndex
 from .runtime import expert_plan, routed_mlp
 
 
-def _parser() -> argparse.ArgumentParser:
-    """Build the nvfp4-stream command line."""
-    parser = argparse.ArgumentParser(
-        description="Run a Nemotron ModelOpt (or other supported) checkpoint on MLX"
-    )
+def add_model_options(
+    parser: argparse.ArgumentParser, max_tokens: int, resident_chunk: int
+) -> None:
+    """Add the options nvfp4-stream and nvfp4-eval share."""
     parser.add_argument(
         "--model",
         metavar="DIR",
         required=True,
         help="local Hugging Face checkpoint directory",
     )
+    parser.add_argument(
+        "--max-tokens",
+        metavar="N",
+        type=int,
+        default=max_tokens,
+        help=f"tokens to generate per answer (default: {max_tokens})",
+    )
+    parser.add_argument(
+        "--think",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="--no-think asks the chat template for an answer without thinking",
+    )
+    parser.add_argument(
+        "--chat-template-args",
+        metavar="JSON",
+        type=json.loads,
+        default={},
+        help="other arguments for the chat template, as a JSON object (see OPTIONS.md)",
+    )
+    parser.add_argument(
+        "--prefill-chunk",
+        metavar="N",
+        type=int,
+        help=f"prompt tokens processed at once (default: {resident_chunk} with "
+        "all experts in memory, else what one layer's expert cache holds)",
+    )
+    parser.add_argument(
+        "--expert-mode",
+        choices=("auto", "resident", "stream"),
+        default="auto",
+        help="resident holds every routed expert in memory, stream reads "
+        "experts from the checkpoint as the router selects them "
+        "(default: auto, resident when the checkpoint fits in memory)",
+    )
+    parser.add_argument(
+        "--expert-budget-gib",
+        metavar="GIB",
+        type=float,
+        default=8.0,
+        help="memory for the expert cache in stream mode (default: 8)",
+    )
+    parser.add_argument(
+        "--workers",
+        metavar="N",
+        type=int,
+        default=6,
+        help="threads that read experts (default: 6)",
+    )
+    parser.add_argument(
+        "--mlx-cache-gib",
+        metavar="GIB",
+        type=float,
+        default=0.5,
+        help="limit of MLX's buffer cache (default: 0.5)",
+    )
+    parser.add_argument(
+        "--round-activations",
+        action="store_true",
+        help="round activations to NVFP4 before each NVFP4 matmul",
+    )
+    parser.add_argument(
+        "--fp8-kernels",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="--no-fp8-kernels expands FP8 weights to BF16 while loading",
+    )
+    parser.add_argument(
+        "--trust-remote-code",
+        action="store_true",
+        help="let the tokenizer run code from the checkpoint",
+    )
+
+
+def _parser() -> argparse.ArgumentParser:
+    """Build the nvfp4-stream command line."""
+    parser = argparse.ArgumentParser(
+        description="Run a Nemotron ModelOpt (or other supported) checkpoint on MLX"
+    )
+    add_model_options(parser, max_tokens=1, resident_chunk=2048)
     parser.add_argument(
         "--prompt",
         metavar="TEXT",
@@ -58,42 +137,6 @@ def _parser() -> argparse.ArgumentParser:
         help="report per-run expert-cache statistics",
     )
     parser.add_argument(
-        "--max-tokens",
-        metavar="N",
-        type=int,
-        default=1,
-        help="tokens to generate (default: 1)",
-    )
-    parser.add_argument(
-        "--prefill-chunk",
-        metavar="N",
-        type=int,
-        help="prompt tokens processed at once (default: 2048 with all experts "
-        "in memory, else what one layer's expert cache holds)",
-    )
-    parser.add_argument(
-        "--expert-budget-gib",
-        metavar="GIB",
-        type=float,
-        default=8.0,
-        help="memory for the expert cache in stream mode (default: 8)",
-    )
-    parser.add_argument(
-        "--expert-mode",
-        choices=("auto", "resident", "stream"),
-        default="auto",
-        help="resident holds every routed expert in memory, stream reads "
-        "experts from the checkpoint as the router selects them "
-        "(default: auto, resident when the checkpoint fits in memory)",
-    )
-    parser.add_argument(
-        "--workers",
-        metavar="N",
-        type=int,
-        default=6,
-        help="threads that read experts (default: 6)",
-    )
-    parser.add_argument(
         "--device",
         choices=("metal", "cpu"),
         default="metal",
@@ -117,27 +160,9 @@ def _parser() -> argparse.ArgumentParser:
         "--raw-prompt", action="store_true", help="skip the chat template"
     )
     parser.add_argument(
-        "--think",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="--no-think asks the chat template for an answer without thinking",
-    )
-    parser.add_argument(
-        "--trust-remote-code",
-        action="store_true",
-        help="let the tokenizer run code from the checkpoint",
-    )
-    parser.add_argument(
         "--check-only",
         action="store_true",
         help="print the checkpoint summary and exit without loading",
-    )
-    parser.add_argument(
-        "--mlx-cache-gib",
-        metavar="GIB",
-        type=float,
-        default=0.5,
-        help="limit of MLX's buffer cache (default: 0.5)",
     )
     parser.add_argument(
         "--compile", action="store_true", help="compile NVFP4 expert compute with MLX"
@@ -147,17 +172,6 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="compile the whole one-token decode step "
         "(Nemotron-H checkpoints that fit in memory)",
-    )
-    parser.add_argument(
-        "--round-activations",
-        action="store_true",
-        help="round activations to NVFP4 before each NVFP4 matmul",
-    )
-    parser.add_argument(
-        "--fp8-kernels",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="--no-fp8-kernels expands FP8 weights to BF16 while loading",
     )
     parser.add_argument(
         "--runs",
@@ -246,6 +260,7 @@ def main(argv=None) -> None:
                 [{"role": "user", "content": prompt}],
                 add_generation_prompt=True,
                 return_dict=False,
+                **args.chat_template_args,
                 **({} if args.think else {"enable_thinking": False}),
             )
         if args.compile_model:

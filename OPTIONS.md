@@ -1,9 +1,22 @@
-# nvfp4-stream options
+# Options
+
+## nvfp4-stream
 
 | Flag | Does |
 |---|---|
 | `-h`, `--help` | Show this help message and exit |
 | `--model DIR` | Local Hugging Face checkpoint directory |
+| `--max-tokens N` | Tokens to generate per answer (default: 1) |
+| `--think`, `--no-think` | `--no-think` asks the chat template for an answer without thinking |
+| `--chat-template-args JSON` | Other arguments for the chat template, as a JSON object (see OPTIONS.md) |
+| `--prefill-chunk N` | Prompt tokens processed at once (default: 2048 with all experts in memory, else what one layer's expert cache holds) |
+| `--expert-mode {auto,resident,stream}` | Resident holds every routed expert in memory, stream reads experts from the checkpoint as the router selects them (default: auto, resident when the checkpoint fits in memory) |
+| `--expert-budget-gib GIB` | Memory for the expert cache in stream mode (default: 8) |
+| `--workers N` | Threads that read experts (default: 6) |
+| `--mlx-cache-gib GIB` | Limit of MLX's buffer cache (default: 0.5) |
+| `--round-activations` | Round activations to NVFP4 before each NVFP4 matmul |
+| `--fp8-kernels`, `--no-fp8-kernels` | `--no-fp8-kernels` expands FP8 weights to BF16 while loading |
+| `--trust-remote-code` | Let the tokenizer run code from the checkpoint |
 | `--prompt TEXT` | One user message (default: Hello) |
 | `--output FILE` | Write generated text to this file |
 | `--stats-output FILE` | Write run metrics as JSON |
@@ -11,21 +24,43 @@
 | `--speed` | Print prompt and generation tok/sec on one line after the text |
 | `--quiet-inference` | Suppress generated text |
 | `--expert-stats` | Report per-run expert-cache statistics |
-| `--max-tokens N` | Tokens to generate (default: 1) |
-| `--prefill-chunk N` | Prompt tokens processed at once (default: 2048 with all experts in memory, else what one layer's expert cache holds) |
-| `--expert-budget-gib GIB` | Memory for the expert cache in stream mode (default: 8) |
-| `--expert-mode {auto,resident,stream}` | Resident holds every routed expert in memory, stream reads experts from the checkpoint as the router selects them (default: auto, resident when the checkpoint fits in memory) |
-| `--workers N` | Threads that read experts (default: 6) |
 | `--device {metal,cpu}` | MLX device (default: metal) |
 | `--temp FLOAT` | Sampling temperature (default: 0, greedy) |
 | `--top-p FLOAT` | Nucleus sampling threshold (default: 1) |
 | `--raw-prompt` | Skip the chat template |
-| `--think`, `--no-think` | `--no-think` asks the chat template for an answer without thinking |
-| `--trust-remote-code` | Let the tokenizer run code from the checkpoint |
 | `--check-only` | Print the checkpoint summary and exit without loading |
-| `--mlx-cache-gib GIB` | Limit of MLX's buffer cache (default: 0.5) |
 | `--compile` | Compile NVFP4 expert compute with MLX |
 | `--compile-model` | Compile the whole one-token decode step (Nemotron-H checkpoints that fit in memory) |
+| `--runs N` | Generate this many times in one process (default: 1) |
+
+## nvfp4-eval
+
+| Flag | Does |
+|---|---|
+| `-h`, `--help` | Show this help message and exit |
+| `--model DIR` | Local Hugging Face checkpoint directory |
+| `--max-tokens N` | Tokens to generate per answer (default: 4096) |
+| `--think`, `--no-think` | `--no-think` asks the chat template for an answer without thinking |
+| `--chat-template-args JSON` | Other arguments for the chat template, as a JSON object (see OPTIONS.md) |
+| `--prefill-chunk N` | Prompt tokens processed at once (default: 512 with all experts in memory, else what one layer's expert cache holds) |
+| `--expert-mode {auto,resident,stream}` | Resident holds every routed expert in memory, stream reads experts from the checkpoint as the router selects them (default: auto, resident when the checkpoint fits in memory) |
+| `--expert-budget-gib GIB` | Memory for the expert cache in stream mode (default: 8) |
+| `--workers N` | Threads that read experts (default: 6) |
+| `--mlx-cache-gib GIB` | Limit of MLX's buffer cache (default: 0.5) |
 | `--round-activations` | Round activations to NVFP4 before each NVFP4 matmul |
 | `--fp8-kernels`, `--no-fp8-kernels` | `--no-fp8-kernels` expands FP8 weights to BF16 while loading |
-| `--runs N` | Generate this many times in one process (default: 1) |
+| `--trust-remote-code` | Let the tokenizer run code from the checkpoint |
+| `--limit N` | Score only the first N questions |
+| `--output-dir DIR` | Directory for the scores, the answers and the resume file |
+
+## Chat template arguments
+
+`--chat-template-args` takes a JSON object, for example
+`--chat-template-args '{"medium_effort": true}'`. The Nemotron chat templates
+read these keys:
+
+| Key | Values | Does | Models |
+|---|---|---|---|
+| `enable_thinking` | `true` (default), `false` | `false` asks for an answer without thinking; the same as `--no-think` | All Nemotron models |
+| `medium_effort` | `true`, `false` (default) | `true` asks for medium reasoning effort | Nemotron 3.5 Super VL, Nemotron 3.5 Bolt |
+| `truncate_history_thinking` | `true` (default), `false` | `false` keeps the thinking of earlier assistant turns in the prompt | All Nemotron models |
