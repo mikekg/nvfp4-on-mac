@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import json
 import time
 from pathlib import Path
@@ -175,10 +176,8 @@ def main(argv=None) -> None:
     if args.check_only:
         return
     if not args.verbose:
-        from transformers.utils import logging as transformers_logging
-
-        # The tokenizer load warns about model types transformers does not know.
-        transformers_logging.set_verbosity_error()
+        # Read by transformers when it is first imported.
+        os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
 
     import mlx.core as mx
     from mlx_lm.generate import stream_generate
