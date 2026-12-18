@@ -18,7 +18,7 @@ Other formats:
 
 - [Nemotron 3 Nano 4B (FP8)](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Nano-4B-FP8)
 - Llama 3.1 8B ([FP8](https://huggingface.co/nvidia/Llama-3.1-8B-Instruct-FP8), [BF16](https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct))
-- [Qwen2.5 3B](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct) (BF16)
+- [Qwen2.5 3B (BF16)](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct)
 
 NVFP4 is an adaptive 4-bit floating point format with per-block scaling. To
 see it run on a GPU, including the free Colab T4 tier, see
