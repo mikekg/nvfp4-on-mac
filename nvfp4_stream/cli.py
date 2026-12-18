@@ -61,9 +61,7 @@ def bolt_model_file(
     return model_file
 
 
-def add_model_options(
-    parser: argparse.ArgumentParser, max_tokens: int, resident_chunk: int
-) -> None:
+def add_model_options(parser: argparse.ArgumentParser, resident_chunk: int) -> None:
     """Add the options nvfp4-stream and nvfp4-eval share."""
     parser.add_argument(
         "--model",
@@ -150,32 +148,7 @@ def add_model_options(
     parser.add_argument(
         "--compile-model",
         action="store_true",
-        help="let the tokenizer run code from the checkpoint, and import "
-        "the model file a checkpoint names",
-    )
-    parser.add_argument(
-        "--model-file",
-        metavar="FILE",
-        type=Path,
-        help="Nemotron 3.5 Bolt: path to txgsync's nemotron_bolt.py "
-        "(default: the file model_files.json names for the model)",
-    )
-
-
-def _parser() -> argparse.ArgumentParser:
-    """Build the nvfp4-stream command line."""
-    parser = argparse.ArgumentParser(
-        description="Run a Nemotron ModelOpt (or other supported) checkpoint on MLX"
-    )
-    add_model_options(parser, max_tokens=1, resident_chunk=2048)
-    parser.add_argument(
-        "--prompt",
-        metavar="TEXT",
-        default="Hello",
-        help="one user message (default: Hello)",
-    )
-    parser.add_argument(
-        "--output", metavar="FILE", type=Path, help="write generated text to this file"
+        help="compile the whole one-token decode step (resident experts)",
     )
     parser.add_argument(
         "--stats-output", metavar="FILE", type=Path, help="write run metrics as JSON"
@@ -199,17 +172,24 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--trust-remote-code",
         action="store_true",
-        help="let the tokenizer run code from the checkpoint",
+        help="let the tokenizer run code from the checkpoint, and import "
+        "the model file a checkpoint names",
+    )
+    parser.add_argument(
+        "--model-file",
+        metavar="FILE",
+        type=Path,
+        help="Nemotron 3.5 Bolt: path to txgsync's nemotron_bolt.py "
+        "(default: the file model_files.json names for the model)",
     )
 
 
 def compile_experts(args, index: ModelOptIndex, expert_mode: str) -> bool:
     """Check --compile-model and return whether --compile applies."""
-    if args.compile_model and (
-        not index.family.compile_model or expert_mode != "resident"
-    ):
+    if args.compile_model and expert_mode != "resident":
         raise SystemExit(
-            "--compile-model needs a Nemotron-H checkpoint in resident expert mode"
+            "--compile-model needs resident experts: a compiled step cannot "
+            "load streamed experts"
         )
     # A compiled decode step already contains the expert computation.
     return args.compile and bool(index.moe_layers) and not args.compile_model
@@ -282,14 +262,6 @@ def _parser() -> argparse.ArgumentParser:
         help="print the checkpoint summary and exit without loading",
     )
     parser.add_argument(
-        "--compile", action="store_true", help="compile NVFP4 expert compute with MLX"
-    )
-    parser.add_argument(
-        "--compile-model",
-        action="store_true",
-        help="compile the whole one-token decode step (resident experts)",
-    )
-    parser.add_argument(
         "--runs",
         metavar="N",
         type=int,
@@ -320,13 +292,7 @@ def main(argv=None) -> None:
         index, model_dir, args.model_file, args.trust_remote_code
     )
     expert_mode = plan.mode
-    if args.compile_model and expert_mode != "resident":
-        raise SystemExit(
-            "--compile-model needs resident experts: a compiled step cannot "
-            "load streamed experts"
-        )
-    # A compiled decode step already contains the expert computation.
-    compile_experts = args.compile and bool(index.moe_layers) and not args.compile_model
+    compiled_experts = compile_experts(args, index, expert_mode)
     summary["expert_mode"] = expert_mode
     summary["format"] = index.quant_algo or index.config.get("torch_dtype", "unknown")
     summary["compile"] = compiled_experts
@@ -378,10 +344,6 @@ def main(argv=None) -> None:
                 f"({2 * sum(size for _, size in dequantized) / 1e9:.3f} GB): "
                 + ", ".join(name for name, _ in dequantized)
             )
-        if compile_experts:
-            for layer, pool in pools.items():
-                expert = routed_mlp(index, model, layer).switch_mlp
-                expert._forward = mx.compile(expert._forward, inputs=pool.tensors)
         prompt = args.prompt
         if not args.raw_prompt and tokenizer.has_chat_template:
             prompt = tokenizer.apply_chat_template(

@@ -19,7 +19,13 @@ from mlx_lm.generate import stream_generate
 from mlx_lm.sample_utils import make_sampler
 from tqdm import tqdm
 
-from .cli import add_model_options, bolt_model_file
+from .cli import (
+    add_model_options,
+    bolt_model_file,
+    compile_experts,
+    enable_compile,
+    speed_line,
+)
 from .index import ModelOptIndex
 from .runtime import aggregate_stats, expert_plan, streaming_model
 
@@ -121,7 +127,10 @@ def main(argv=None) -> None:
     except (FileNotFoundError, KeyError, ValueError) as error:
         raise SystemExit(str(error)) from error
     expert_mode = plan.mode
-    model_file = bolt_model_file(index, model_dir, args.model_file)
+    model_file = bolt_model_file(
+        index, model_dir, args.model_file, args.trust_remote_code
+    )
+    compiled_experts = compile_experts(args, index, expert_mode)
     prefill_chunk = args.prefill_chunk or plan.prefill_chunk
     mx.set_default_device(mx.cpu if args.device == "cpu" else mx.gpu)
     mx.set_cache_limit(int(args.mlx_cache_gib * (1 << 30)))
@@ -138,8 +147,17 @@ def main(argv=None) -> None:
         round_activations=args.round_activations,
         fp8_kernels=args.fp8_kernels,
         model_file=model_file,
-    ) as (model, tokenizer, _, _):
-        lm = AdapterLM(model, tokenizer, args.max_tokens, prefill_chunk)
+    ) as (model, tokenizer, pools, reader):
+        load_seconds = time.perf_counter() - started
+        lm = AdapterLM(
+            model,
+            tokenizer,
+            args.max_tokens,
+            prefill_chunk,
+            compile=lambda positions: enable_compile(
+                args, index, model, pools, positions
+            ),
+        )
         AdapterLM.apply_chat_template = chat_template_fn(
             **args.chat_template_args,
             **({} if args.think else {"enable_thinking": False}),
