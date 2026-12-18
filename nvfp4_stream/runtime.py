@@ -619,6 +619,10 @@ def load_streaming_model(
     from mlx_lm import load
     from mlx_lm.utils import _get_classes
 
+    from transformers.utils import logging as transformers_logging
+
+    # The tokenizer load warns about model types transformers does not know.
+    transformers_logging.set_verbosity_error()
     model_dir = index.model_dir
     # A vision-language checkpoint: MLX-LM builds its language model.
     language_config = index.language_config or {}
