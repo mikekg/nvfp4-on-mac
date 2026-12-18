@@ -46,38 +46,20 @@ selects another checkpoint.
 
 ## Nemotron 3.5 Bolt
 
-Nemotron 3.5 Bolt 74B-A9B is NVIDIA's vision-language model for local use in
-24 GB of memory, compressed from Nemotron 3.5 Super VL 120B-A12B. NVIDIA
-describes the model and how it was made in the
-[model card](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB),
-the [technical report](https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-Technical-Report.pdf)
-and the [technical blog](https://research.nvidia.com/labs/nemotron/Nemotron-3.5-Bolt-24GB/).
-The compression has two parts:
-
-- [Star Elastic](https://arxiv.org/pdf/2605.07182), a router-guided
-  architecture search with knowledge distillation, selects the number of
-  routed experts and the MoE width of each layer and lowers top-k from 22 to 9.
-- The routed and shared experts are quantized to 2-bit IQ2_XXS (2.0625 bits
-  per parameter, a [ggml](http://ggml.org) format) with quantization-aware
-  distillation ([QAD](https://arxiv.org/pdf/2601.20088)) in
-  [ModelOpt](https://github.com/NVIDIA/Model-Optimizer). The Mamba projections
-  are NVFP4, and the attention, latent projection and output layers are Q8_0.
-
-To run `nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB`:
-
 ```sh
 make test MODEL_ID=nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB
 ```
 
-Its routed and shared experts are 2-bit GGUF IQ2_XXS. The adapter runs them on
-the IQ2_XXS layers and Metal kernels
-of [txgsync's model file](https://huggingface.co/txgsync/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-MLX)
-`nemotron_bolt.py`. The same file's fused kernels run each MoE and Mamba block
-when one token of one sequence is generated: the block's norm output, its
-weights and the residual go through three or four Metal kernels in place of
-MLX's separate operations. For a Nemotron 3.5 Bolt checkpoint, make downloads
-the file to `third_party/nemotron_bolt.py` and passes `--model-file`.
-`BOLT_FILE_REV` selects a revision of the file.
+Nemotron 3.5 Bolt 74B-A9B is NVIDIA's vision-language model for 24 GB of
+memory, compressed from Nemotron 3.5 Super VL 120B-A12B to 2-bit IQ2_XXS
+experts: see the
+[model card](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB),
+the [technical report](https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-Technical-Report.pdf)
+and the [technical blog](https://research.nvidia.com/labs/nemotron/Nemotron-3.5-Bolt-24GB/).
+The adapter runs its experts and its one-token MoE and Mamba steps on the
+Metal kernels of
+[txgsync's model file](https://huggingface.co/txgsync/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-MLX)
+`nemotron_bolt.py`, which make downloads to `third_party/`.
 
 ### Credits
 
@@ -101,35 +83,7 @@ the file to `third_party/nemotron_bolt.py` and passes `--model-file`.
   --prompt "What is the capital of Austria?" --max-tokens 50 --speed
 ```
 
-| Flag | Does |
-|---|---|
-| `-h`, `--help` | Show CLI help and exit |
-| `--model DIR` | Local Hugging Face checkpoint directory (required) |
-| `--prompt TEXT` | User message; default `Hello` |
-| `--output FILE` | Write generated text; multiple runs add `-runN` to the name |
-| `--stats-output FILE` | Write all run metrics as one JSON list |
-| `--verbose` | Print the run summary and per-run statistics as JSON |
-| `--speed` | Print prompt and generation tok/sec on one line after the text |
-| `--quiet-inference` | Suppress generated text |
-| `--expert-stats` | Add per-run expert-cache cold/capacity misses and residency |
-| `--max-tokens N` | Maximum generated tokens per run; default `1` |
-| `--prefill-chunk N` | Tokens per prefill step; defaults to `2048` resident or slots divided by top-K streaming |
-| `--expert-budget-gib GIB` | Total streaming expert-cache budget; default `8` GiB |
-| `--expert-mode {auto,resident,stream}` | Select full residency, SSD streaming, or automatic memory-based selection |
-| `--workers N` | Parallel checkpoint readers; default `6` |
-| `--device {metal,cpu}` | MLX device; default `metal` |
-| `--temp FLOAT` | Sampling temperature; default `0` |
-| `--top-p FLOAT` | Nucleus-sampling probability; default `1` |
-| `--raw-prompt` | Bypass the checkpoint chat template |
-| `--trust-remote-code` | Allow Hugging Face remote code while loading |
-| `--model-file FILE` | Nemotron 3.5 Bolt: path to txgsync's `nemotron_bolt.py`; default: the file `nvfp4_stream/model_files.json` names for the model |
-| `--check-only` | Validate and summarize the checkpoint without loading the model |
-| `--mlx-cache-gib GIB` | MLX cache limit; default `0.5` GiB |
-| `--compile` | Compile NVFP4 expert compute with MLX |
-| `--compile-model` | Compile the complete decode step with MLX |
-| `--round-activations` | Round activations to NVFP4 before each NVFP4 matmul |
-| `--no-fp8-kernels` | Expand FP8 weights to BF16 while loading |
-| `--runs N` | Sequential runs sharing one loaded model and expert cache; default `1` |
+`nvfp4-stream --help` lists the options.
 
 ## GSM8K accuracy
 
@@ -137,37 +91,5 @@ the file to `third_party/nemotron_bolt.py` and passes `--model-file`.
 make gsm8k
 ```
 
-`make gsm8k` scores the checkpoint on the 1,319 GSM8K test questions with
-[lm-eval](https://github.com/EleutherAI/lm-evaluation-harness): the five-shot
-task from [InferenceX](https://github.com/SemiAnalysisAI/InferenceX), greedy
-decoding, thinking off. It prints strict and flexible exact match and writes
-the report and every answer to `eval-results/`. Running the same command again
-continues a run that stopped.
-
-## Makefile targets
-
-| Target | Does |
-|---|---|
-| `make download` / `make model` | Downloads `MODEL_ID` from Hugging Face into `MODEL_DIR` |
-| `make install` | Creates a venv and installs MLX, mlx-lm, mlx-vlm, and this adapter |
-| `make patch` | Applies the mlx-lm final-lookahead patch |
-| `make unit-test` | Runs the offline checks |
-| `make test-bolt` | Checks the Nemotron 3.5 Bolt layout on a small generated checkpoint; downloads `nemotron_bolt.py` |
-| `make test` | Runs the offline checks, then asks the model for the capital of Austria |
-| `make test-compile` | Runs the same test with compiled expert compute |
-| `make test-compile-model` | Runs the same test with the whole decode step compiled |
-| `make run` | Runs the essay and writes the metrics to `interpreted-runs.json` |
-| `make run-compile` | Runs the essay with `--compile` and writes the metrics to `compile-runs.json` |
-| `make run-compile-model` | Runs the essay with `--compile-model` and writes the metrics to `compile-model-runs.json` |
-| `make metal-bench` | Times a 500-token essay on Metal |
-| `make cpu-bench` | Times the short capital-of-Austria prompt CPU-only |
-| `make gsm8k` | Scores the checkpoint on five-shot GSM8K with lm-eval; `GSM8K_LIMIT=<n>` scores the first n questions |
-| `make all` | Runs `test`, `metal-bench` and `cpu-bench` |
-| `make clean` | Removes the venv |
-
-| Variable | Does |
-|---|---|
-| `MODEL_ID` | Hugging Face repository to download; default Nemotron 3.5 Lightning 30B |
-| `MODEL_DIR` | Checkpoint directory to run; default `models/<name of MODEL_ID>` |
-| `BOLT_FILE_REPO`, `BOLT_FILE_REV` | Hugging Face repository and revision of `nemotron_bolt.py` |
-| `RERUN_INTERPRETED`, `RERUN_COMPILED` | Run counts for `run`, `run-compile` and `run-compile-model`; default `2` |
+Five-shot GSM8K with [lm-eval](https://github.com/EleutherAI/lm-evaluation-harness);
+scores are in [PERFORMANCE.md](PERFORMANCE.md#the-models-side-by-side).
