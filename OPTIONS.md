@@ -22,15 +22,24 @@
 | `--stats-output FILE` | Write run metrics as JSON |
 | `--verbose`, `--no-verbose` | Print the run summary and per-run statistics as JSON |
 | `--speed` | Print prompt and generation tok/sec on one line after the text |
-| `--expert-stats` | Report per-run expert-cache statistics |
-| `--trust-remote-code` | Let the tokenizer run code from the checkpoint |
-| `--prompt TEXT` | One user message (default: Hello) |
-| `--output FILE` | Write generated text to this file |
 | `--quiet-inference` | Suppress generated text |
-| `--temp FLOAT` | Sampling temperature (default: 0, greedy) |
-| `--top-p FLOAT` | Nucleus sampling threshold (default: 1) |
-| `--raw-prompt` | Skip the chat template |
-| `--check-only` | Print the checkpoint summary and exit without loading |
+| `--expert-stats` | Add per-run expert-cache cold/capacity misses and residency |
+| `--max-tokens N` | Maximum generated tokens per run; default `1` |
+| `--prefill-chunk N` | Tokens per prefill step; defaults to `2048` resident or slots divided by top-K streaming |
+| `--expert-budget-gib GIB` | Total streaming expert-cache budget; default `8` GiB |
+| `--expert-mode {auto,resident,stream}` | Select full residency, SSD streaming, or automatic memory-based selection |
+| `--workers N` | Parallel checkpoint readers; default `6` |
+| `--device {metal,cpu}` | MLX device; default `metal` |
+| `--temp FLOAT` | Sampling temperature; default `0` |
+| `--top-p FLOAT` | Nucleus-sampling probability; default `1` |
+| `--raw-prompt` | Bypass the checkpoint chat template |
+| `--no-think` | Ask the chat template for an answer without thinking |
+| `--trust-remote-code` | Allow Hugging Face remote code while loading |
+| `--model-file FILE` | Nemotron 3.5 Bolt: path to txgsync's `nemotron_bolt.py`; default: the file `nvfp4_stream/model_files.json` names for the model |
+| `--check-only` | Validate and summarize the checkpoint without loading the model |
+| `--mlx-cache-gib GIB` | MLX cache limit; default `0.5` GiB |
+| `--compile` | Compile NVFP4 expert compute with MLX |
+| `--compile-model` | Compile the whole one-token decode step (Nemotron-H checkpoints that fit in memory) |
 | `--runs N` | Generate this many times in one process (default: 1) |
 
 ## nvfp4-eval
