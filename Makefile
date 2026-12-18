@@ -35,9 +35,9 @@ PROMPT_TEST  := What is the capital of Austria?
 PROMPT_ESSAY := Write a 500-word essay about the beauty of Austria and its capital city.
 
 # What a target that runs the model needs.
-READY := install patch $(if $(BOLT),$(BOLT_FILE)) $(MODEL_DIR)/config.json
+READY := install $(if $(BOLT),$(BOLT_FILE)) $(MODEL_DIR)/config.json
 
-.PHONY: download model install patch unit-test test-bolt test test-compile \
+.PHONY: download model install unit-test test-bolt test test-compile \
 	test-compile-model run run-compile run-compile-model all metal-bench \
 	cpu-bench gsm8k clean
 
@@ -67,17 +67,6 @@ $(BOLT_FILE): | $(VENV)/bin/python3
 	$(VENV)/bin/hf download $(BOLT_FILE_REPO) $(notdir $(BOLT_FILE)) \
 		$(if $(BOLT_FILE_REV),--revision $(BOLT_FILE_REV)) --local-dir $(dir $(BOLT_FILE))
 
-patch:
-	@patch="$(abspath patches/mlx-lm-skip-final-lookahead.patch)"; \
-		if git -C "$(MLX_LM_DIR)" apply --check "$$patch" 2>/dev/null; then \
-			git -C "$(MLX_LM_DIR)" apply "$$patch" || exit 1; \
-		elif git -C "$(MLX_LM_DIR)" apply --reverse --check "$$patch" 2>/dev/null; then \
-			echo "$$patch already applied, skipping"; \
-		else \
-			git -C "$(MLX_LM_DIR)" apply --check "$$patch"; \
-			exit 1; \
-		fi
-
 # Offline checks.
 unit-test: install
 	$(PY) tests/test_cli.py
@@ -95,7 +84,7 @@ gsm8k: $(READY)
 		$(if $(BOLT),--model-file $(BOLT_FILE))
 
 # The Bolt layout on a small generated checkpoint. Needs the model file.
-test-bolt: install patch $(BOLT_FILE)
+test-bolt: install $(BOLT_FILE)
 	$(PY) tests/test_bolt.py $(BOLT_FILE)
 
 test: unit-test $(if $(BOLT),test-bolt) $(READY)
