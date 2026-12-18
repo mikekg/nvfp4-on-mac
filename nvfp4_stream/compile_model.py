@@ -108,9 +108,11 @@ def enable_model_compile(model, capacity: int) -> None:
             if isinstance(entry, ArraysCache):
                 if any(item is None for item in entry.cache):
                     return False
-            elif not isinstance(entry, static_kv) or entry.keys is None:
-                return False
-            elif entry._offset >= entry.keys.shape[2]:
+            elif (
+                not isinstance(entry, static_kv)
+                or entry.keys is None
+                or entry._offset >= entry.keys.shape[2]
+            ):
                 return False
         return True
 

@@ -33,29 +33,56 @@ H, VOCAB, LATENT, SHARED = 512, 256, 256, 512
 HEADS, HEAD_DIM, GROUPS, STATE, KERNEL = 8, 64, 2, 32, 4
 BLOCKS = [
     {"block_type": "mamba"},
-    {"block_type": "moe", "n_routed_experts": 12, "moe_intermediate_size": 256,
-     "num_experts_per_tok": 9},
+    {
+        "block_type": "moe",
+        "n_routed_experts": 12,
+        "moe_intermediate_size": 256,
+        "num_experts_per_tok": 9,
+    },
     {"block_type": "mamba"},
     {"block_type": "attention"},
-    {"block_type": "moe", "n_routed_experts": 16, "moe_intermediate_size": 512,
-     "num_experts_per_tok": 9},
+    {
+        "block_type": "moe",
+        "n_routed_experts": 16,
+        "moe_intermediate_size": 512,
+        "num_experts_per_tok": 9,
+    },
 ]
 LANGUAGE = {
-    "model_type": "nemotron_h_puzzle", "vocab_size": VOCAB, "hidden_size": H,
-    "intermediate_size": 512, "max_position_embeddings": 1024,
-    "num_attention_heads": 4, "num_key_value_heads": 2, "head_dim": 32,
-    "attention_bias": False, "mamba_num_heads": HEADS, "mamba_head_dim": HEAD_DIM,
-    "mamba_proj_bias": False, "ssm_state_size": STATE, "conv_kernel": KERNEL,
-    "n_groups": GROUPS, "mlp_bias": False, "layer_norm_epsilon": 1e-5,
-    "use_bias": False, "use_conv_bias": True, "moe_latent_size": LATENT,
-    "moe_shared_expert_intermediate_size": SHARED, "n_group": 1, "topk_group": 1,
-    "n_shared_experts": 1, "norm_topk_prob": True, "routed_scaling_factor": 5.0,
+    "model_type": "nemotron_h_puzzle",
+    "vocab_size": VOCAB,
+    "hidden_size": H,
+    "intermediate_size": 512,
+    "max_position_embeddings": 1024,
+    "num_attention_heads": 4,
+    "num_key_value_heads": 2,
+    "head_dim": 32,
+    "attention_bias": False,
+    "mamba_num_heads": HEADS,
+    "mamba_head_dim": HEAD_DIM,
+    "mamba_proj_bias": False,
+    "ssm_state_size": STATE,
+    "conv_kernel": KERNEL,
+    "n_groups": GROUPS,
+    "mlp_bias": False,
+    "layer_norm_epsilon": 1e-5,
+    "use_bias": False,
+    "use_conv_bias": True,
+    "moe_latent_size": LATENT,
+    "moe_shared_expert_intermediate_size": SHARED,
+    "n_group": 1,
+    "topk_group": 1,
+    "n_shared_experts": 1,
+    "norm_topk_prob": True,
+    "routed_scaling_factor": 5.0,
     "time_step_limit": [0.0, {"__float__": "Infinity"}],
     "layers_block_type": [block["block_type"] for block in BLOCKS],
     "block_configs": BLOCKS,
 }
 LIMITS = ((mx.float32, 1e-4, 3e-2), (mx.bfloat16, 6e-2, 6e-2))
-FP4 = np.array([0, 0.5, 1, 1.5, 2, 3, 4, 6, -0.0, -0.5, -1, -1.5, -2, -3, -4, -6], np.float32)
+FP4 = np.array(
+    [0, 0.5, 1, 1.5, 2, 3, 4, 6, -0.0, -0.5, -1, -1.5, -2, -3, -4, -6], np.float32
+)
 
 
 def bf16(values):
@@ -69,7 +96,9 @@ def e4m3(code):
     """Decode E4M3 bytes to float32."""
     exponent, mantissa = (code >> 3) & 15, (code & 7).astype(np.float32)
     value = np.where(
-        exponent == 0, mantissa / 8 * 2.0**-6, (1 + mantissa / 8) * 2.0 ** (exponent - 7.0)
+        exponent == 0,
+        mantissa / 8 * 2.0**-6,
+        (1 + mantissa / 8) * 2.0 ** (exponent - 7.0),
     )
     return np.where(code >> 7, -value, value).astype(np.float32)
 
@@ -87,7 +116,9 @@ class Checkpoint:
     def floats(self, name, values, dtype=None):
         """Add a float tensor, rounded to BF16, to the checkpoint and the reference."""
         values = bf16(values)
-        self.source[f"language_model.{name}"] = mx.array(values).astype(dtype or self.dtype)
+        self.source[f"language_model.{name}"] = mx.array(values).astype(
+            dtype or self.dtype
+        )
         self.dense[name] = mx.array(values)
 
     def normal(self, name, shape, scale=1.0):
@@ -100,7 +131,9 @@ class Checkpoint:
         The dense matrix is what the IQ2_XXS layer returns for unit vectors,
         64 at a time: the layer's kernel for that many rows adds in float32.
         """
-        blocks = self.rng.integers(0, 256, (out_dims, in_dims // 256, 66), dtype=np.uint8)
+        blocks = self.rng.integers(
+            0, 256, (out_dims, in_dims // 256, 66), dtype=np.uint8
+        )
         scale = self.rng.uniform(0.5, 1.5, blocks.shape[:2]) / (50 * in_dims**0.5)
         blocks[..., :2] = scale.astype(np.float16)[..., None].view(np.uint8)
         blocks = mx.array(blocks)
@@ -112,7 +145,9 @@ class Checkpoint:
 
     def q8(self, name, out_dims, in_dims):
         """Q8_0: per 32 weights an fp16 scale, then 32 int8 values."""
-        blocks = self.rng.integers(0, 256, (out_dims, in_dims // 32, 34), dtype=np.uint8)
+        blocks = self.rng.integers(
+            0, 256, (out_dims, in_dims // 32, 34), dtype=np.uint8
+        )
         scale = self.rng.uniform(0.5, 1.5, blocks.shape[:2]) / (74 * in_dims**0.5)
         blocks[..., :2] = scale.astype(np.float16)[..., None].view(np.uint8)
         d = blocks[..., :2].copy().view(np.float16).astype(np.float32)
@@ -123,7 +158,9 @@ class Checkpoint:
     def nvfp4(self, name, out_dims, in_dims):
         """ModelOpt NVFP4: 4-bit values, an E4M3 scale per 16, one F32 scale."""
         packed = self.rng.integers(0, 256, (out_dims, in_dims // 2), dtype=np.uint8)
-        scales = self.rng.integers(0x30, 0x48, (out_dims, in_dims // 16), dtype=np.uint8)
+        scales = self.rng.integers(
+            0x30, 0x48, (out_dims, in_dims // 16), dtype=np.uint8
+        )
         scale_2 = np.float32(1 / (4.4 * in_dims**0.5))
         values = np.stack([FP4[packed & 15], FP4[packed >> 4]], axis=-1)
         dense = values.reshape(out_dims, in_dims) * np.repeat(e4m3(scales), 16, axis=1)
@@ -151,7 +188,7 @@ class Checkpoint:
                 self.floats(f"{mixer}.D", np.ones(HEADS))
                 self.normal(f"{mixer}.dt_bias", (HEADS,), 0.5)
                 self.normal(f"{mixer}.conv1d.bias", (conv,), 0.1)
-                # The checkpoint stores (channels, 1, kernel); MLX wants (channels, kernel, 1).
+                # Stored as (channels, 1, kernel); MLX wants (channels, kernel, 1).
                 self.normal(f"{mixer}.conv1d.weight", (conv, 1, KERNEL), 0.5)
                 self.dense[f"{mixer}.conv1d.weight"] = self.dense[
                     f"{mixer}.conv1d.weight"
@@ -166,8 +203,11 @@ class Checkpoint:
                 self.q8(f"{mixer}.v_proj", kv * dim, H)
                 self.q8(f"{mixer}.o_proj", H, heads * dim)
             else:
-                experts, width = block["n_routed_experts"], block["moe_intermediate_size"]
-                # The router is BF16 in NVIDIA's checkpoint; the fused MoE kernel reads BF16.
+                experts, width = (
+                    block["n_routed_experts"],
+                    block["moe_intermediate_size"],
+                )
+                # The router is BF16 in the checkpoint; the fused MoE kernel reads BF16.
                 self.floats(
                     f"{mixer}.gate.weight",
                     self.rng.normal(size=(experts, H)) * H**-0.5,
@@ -179,7 +219,9 @@ class Checkpoint:
                     # flip is not a rounding error. Here the bias decides the selection;
                     # the float32 checkpoint routes on the input.
                     bias += 2 * self.rng.permutation(experts).astype(np.float32)
-                self.source[f"language_model.{mixer}.gate.e_score_correction_bias"] = mx.array(bias)
+                self.source[f"language_model.{mixer}.gate.e_score_correction_bias"] = (
+                    mx.array(bias)
+                )
                 self.dense[f"{mixer}.gate.e_score_correction_bias"] = mx.array(bias)
                 self.q8(f"{mixer}.fc1_latent_proj", LATENT, H)
                 self.q8(f"{mixer}.fc2_latent_proj", H, LATENT)
@@ -194,10 +236,17 @@ class Checkpoint:
                             f"language_model.{mixer}.experts.{expert}.{source}.weight"
                         ] = blocks
                         stacked.append(dense)
-                    self.dense[f"{mixer}.switch_mlp.{target}.weight"] = mx.stack(stacked)
-                for name, shape in (("up_proj", (SHARED, H)), ("down_proj", (H, SHARED))):
+                    self.dense[f"{mixer}.switch_mlp.{target}.weight"] = mx.stack(
+                        stacked
+                    )
+                for name, shape in (
+                    ("up_proj", (SHARED, H)),
+                    ("down_proj", (H, SHARED)),
+                ):
                     key = f"{mixer}.shared_experts.{name}.weight"
-                    self.source[f"language_model.{key}"], self.dense[key] = self.iq2(*shape)
+                    self.source[f"language_model.{key}"], self.dense[key] = self.iq2(
+                        *shape
+                    )
         # Tensors of the vision-language wrapper, which the loader leaves out.
         self.source["mlp1.0.weight"] = mx.zeros((8,))
         self.source["vision_model.cls_token"] = mx.zeros((8,))
@@ -205,8 +254,14 @@ class Checkpoint:
     def write(self, path):
         """Write the checkpoint directory: configs, one shard and a tokenizer."""
         (path / "config.json").write_text(
-            json.dumps({"model_type": "nemotron_h_omni", "llm_config": LANGUAGE,
-                        "eos_token_id": 2, "quantization_config": {"quant_algo": "Q8_0"}})
+            json.dumps(
+                {
+                    "model_type": "nemotron_h_omni",
+                    "llm_config": LANGUAGE,
+                    "eos_token_id": 2,
+                    "quantization_config": {"quant_algo": "Q8_0"},
+                }
+            )
         )
         (path / "hf_quant_config.json").write_text(
             json.dumps({"quantization": {"quant_algo": "MIXED_PRECISION"}})
@@ -220,8 +275,14 @@ class Checkpoint:
         tokenizer.pre_tokenizer = pre_tokenizers.Whitespace()
         tokenizer.save(str(path / "tokenizer.json"))
         (path / "tokenizer_config.json").write_text(
-            json.dumps({"tokenizer_class": "PreTrainedTokenizerFast",
-                        "bos_token": "t1", "eos_token": "t2", "unk_token": "t0"})
+            json.dumps(
+                {
+                    "tokenizer_class": "PreTrainedTokenizerFast",
+                    "bos_token": "t1",
+                    "eos_token": "t2",
+                    "unk_token": "t0",
+                }
+            )
         )
 
 
@@ -239,7 +300,7 @@ def reference(index, dense):
 
 
 def error(got, want):
-    """Return the largest absolute difference relative to the largest reference value."""
+    """Return the largest absolute difference over the largest reference value."""
     got, want = got.astype(mx.float32), want.astype(mx.float32)
     return (mx.abs(got - want).max() / mx.abs(want).max()).item()
 
@@ -259,17 +320,26 @@ def run(model_file):
             checkpoint.build()
             checkpoint.write(path)
             index = ModelOptIndex(path)
-            assert index.bolt and index.moe_layers == () and index.num_layers == len(BLOCKS)
+            assert (
+                index.bolt
+                and index.moe_layers == ()
+                and index.num_layers == len(BLOCKS)
+            )
             want = reference(index, checkpoint.dense)(tokens)
             with streaming_model(index, model_file=model_file) as (model, _, pools, _):
                 assert pools == {}
                 assert model.layers[1].mixer.gate.weight.shape == (12, H)
                 assert model.layers[4].mixer.gate.weight.shape == (16, H)
                 whole = error(model(tokens), want)
-                # The same tokens through a cache: a long chunk, a short chunk, single tokens.
+                # The same tokens through a cache: long chunk, short chunk, single tokens.
                 cache = model.make_cache()
-                pieces = [model(tokens[:, :37], cache=cache), model(tokens[:, 37:41], cache=cache)]
-                pieces += [model(tokens[:, i : i + 1], cache=cache) for i in range(41, 44)]
+                pieces = [
+                    model(tokens[:, :37], cache=cache),
+                    model(tokens[:, 37:41], cache=cache),
+                ]
+                pieces += [
+                    model(tokens[:, i : i + 1], cache=cache) for i in range(41, 44)
+                ]
                 chunked = error(mx.concatenate(pieces, axis=1), want)
                 # Single tokens from an empty cache: the fused one-token blocks.
                 cache = model.make_cache()
@@ -283,8 +353,20 @@ def run(model_file):
             assert single < single_limit, single
             assert whole < prompt_limit and chunked < prompt_limit, (whole, chunked)
             if dtype == mx.bfloat16:
-                main(["--model", str(path), "--model-file", str(model_file), "--raw-prompt",
-                      "--prompt", "t5 t9 t11 t40", "--max-tokens", "6", "--quiet-inference"])
+                main(
+                    [
+                        "--model",
+                        str(path),
+                        "--model-file",
+                        str(model_file),
+                        "--raw-prompt",
+                        "--prompt",
+                        "t5 t9 t11 t40",
+                        "--max-tokens",
+                        "6",
+                        "--quiet-inference",
+                    ]
+                )
     print("Nemotron 3.5 Bolt layout: PASS")
 
 

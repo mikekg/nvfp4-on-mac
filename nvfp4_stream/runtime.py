@@ -476,6 +476,7 @@ def _static_q8_module(out_dims: int, in_dims: int):
         8-bit kernel computes w = scale * u + bias with u an unsigned byte, so
         u = q + 128, scale = d and bias = -128 * d give the same weights.
         """
+
         def __init__(self):
             super().__init__()
             self.weight = mx.zeros((out_dims, in_dims // 4), dtype=mx.uint32)
@@ -510,7 +511,7 @@ def _resident_sanitizer(
     from mlx.utils import tree_flatten, tree_unflatten
 
     def sanitize(model, weights):
-        """Install the adapter's quantized modules and return the weights in their layout."""
+        """Install the adapter's quantized modules and return their weights."""
         # FP8 tensors expanded to BF16 although FP8 kernels are on: (name, weights).
         index.fp8_dequantized = []
         if index.prefix:
@@ -619,9 +620,9 @@ def _resident_sanitizer(
             else:
                 if fp8_kernels:
                     index.fp8_dequantized.append((key, weight.size))
-                weights[key] = (
-                    mx.from_fp8(weight, dtype=mx.float32) * scale
-                ).astype(mx.bfloat16)
+                weights[key] = (mx.from_fp8(weight, dtype=mx.float32) * scale).astype(
+                    mx.bfloat16
+                )
         if replacements:
             model.update_modules(tree_unflatten(replacements))
 
@@ -665,6 +666,7 @@ def _bolt_block(block, bolt):
         norm, through the residual) in a few Metal kernels. Every other call
         is MLX-LM's block.
         """
+
         def __init__(self):
             super().__init__()
             self.norm = block.norm
@@ -680,7 +682,7 @@ def _bolt_block(block, bolt):
             )
 
         def __call__(self, x, mask=None, cache=None):
-            """Run a one-token step on the fused kernel, every other call on MLX-LM's block."""
+            """Run a one-token step on the fused kernel, other calls on MLX-LM's block."""
             if x.shape[:2] == (1, 1) and mask is None:
                 if self.block_type == "E":
                     return self._moe(x)
@@ -730,8 +732,8 @@ def _bolt_layout(index: ModelOptIndex, bolt):
 
     def iq2(weights, prefix, blocks):
         """Turn IQ2_XXS blocks into the weight and scales the imported layers take."""
-        weights[f"{prefix}.weight"], weights[f"{prefix}.scales"] = (
-            bolt.iq2xxs_planes(blocks)
+        weights[f"{prefix}.weight"], weights[f"{prefix}.scales"] = bolt.iq2xxs_planes(
+            blocks
         )
 
     def layout(model, weights):
@@ -759,9 +761,9 @@ def _bolt_layout(index: ModelOptIndex, bolt):
                         bolt.NVFP4Linear(packed.shape[1] * 2, packed.shape[0]),
                     )
                     weights[f"{key}.weight"] = packed.view(mx.uint32)
-                    weights[f"{key}.scales"] = weights.pop(
-                        f"{key}.weight_scale"
-                    ).view(mx.uint8)
+                    weights[f"{key}.scales"] = weights.pop(f"{key}.weight_scale").view(
+                        mx.uint8
+                    )
                     weights[f"{key}.global_scale"] = weights.pop(
                         f"{key}.weight_scale_2"
                     )

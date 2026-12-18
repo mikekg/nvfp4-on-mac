@@ -16,7 +16,10 @@ def run():
     assert parser.parse_args(["--model", "m"]).fp8_kernels is True
     assert parser.parse_args(["--model", "m", "--no-fp8-kernels"]).fp8_kernels is False
     assert parser.parse_args(["--model", "m"]).model_file is None
-    assert str(parser.parse_args(["--model", "m", "--model-file", "f.py"]).model_file) == "f.py"
+    assert (
+        str(parser.parse_args(["--model", "m", "--model-file", "f.py"]).model_file)
+        == "f.py"
+    )
     # model_files.json: a model directory name selects its default model file.
     bolt = default_model_file("NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB")
     assert bolt.parts[-2:] == ("third_party", "nemotron_bolt.py") and bolt.is_absolute()
