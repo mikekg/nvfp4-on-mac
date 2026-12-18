@@ -174,6 +174,11 @@ def main(argv=None) -> None:
         print(json.dumps(summary, indent=2))
     if args.check_only:
         return
+    if not args.verbose:
+        from transformers.utils import logging as transformers_logging
+
+        # The tokenizer load warns about model types transformers does not know.
+        transformers_logging.set_verbosity_error()
 
     import mlx.core as mx
     from mlx_lm.generate import stream_generate
