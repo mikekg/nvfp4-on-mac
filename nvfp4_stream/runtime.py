@@ -643,7 +643,7 @@ def _resident_sanitizer(
 
 
 def import_model_file(path):
-    """Import a model file from outside this package, as it is."""
+    """Import a model file from outside this package."""
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("nvfp4_stream_model_file", path)
@@ -831,12 +831,9 @@ def load_streaming_model(
     from mlx_lm.utils import _get_classes
 
     model_dir = index.model_dir
-    # MLX-LM resolves the model class itself, so its module layout can change.
     model_config = {
         "num_hidden_layers": index.num_layers,
-        # This adapter builds every quantized module itself.
-        # Without this, MLX-LM reads hf_quant_config.json and
-        # fails on it (KeyError: 'quant_method').
+        # The adapter builds the quantized modules.
         "quantization_config": None,
     }
     if index.language_config:

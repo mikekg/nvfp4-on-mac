@@ -365,7 +365,7 @@ def main(argv=None) -> None:
     ) as (model, tokenizer, pools, reader):
         load_seconds = time.perf_counter() - started
         # With FP8 kernels on, an FP8 tensor the kernel cannot take is expanded
-        # to BF16. Report each one: it was not asked for.
+        # to BF16. Report each one.
         dequantized = getattr(index, "fp8_dequantized", [])
         if dequantized:
             print(

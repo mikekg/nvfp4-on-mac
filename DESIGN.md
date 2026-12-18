@@ -130,7 +130,7 @@ which splits them into the two arrays its layers take. A Q8_0 block is an fp16
 scale `d` and 32 signed bytes `q` with `w = d * q`. MLX's 8-bit kernel computes
 `w = scale * u + bias` with unsigned bytes, so the loader flips the top bit of
 each byte (`u = q + 128`) and sets `scale = d` and `bias = -128 * d`: the same
-weights, still one byte each.
+weights, one byte each.
 
 `nemotron_bolt.py` is imported from the path given by `--model-file`. The
 loader uses six names from it: the layers
@@ -185,8 +185,7 @@ key and value at that position, masks attention to the positions written so
 far, and advances the position, all as array operations, so the same compiled
 program serves every token. Llama and Qwen attention also read that position
 for their rotary embedding; while the cache is compiled it hands them the
-position array, so each token is rotated by its own position. The step falls back to the interpreted model for
-prefill and for a batch. When the buffer is full, one interpreted step grows it
+position array, so each token is rotated by its own position. Prefill and batches run interpreted. When the buffer is full, one interpreted step grows it
 by 256 positions and decode is compiled again for the larger buffer.
 
 A compiled step rewrites and attends over the whole buffer for each token, so

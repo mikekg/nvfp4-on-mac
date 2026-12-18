@@ -149,9 +149,9 @@ continues a run that stopped.
 | Target | Does |
 |---|---|
 | `make download` / `make model` | Downloads `MODEL_ID` from Hugging Face into `MODEL_DIR` |
-| `make install` | Creates a venv and installs MLX, mlx-lm `main`, mlx-vlm, and this adapter |
+| `make install` | Creates a venv and installs MLX, mlx-lm, mlx-vlm, and this adapter |
 | `make patch` | Applies the mlx-lm final-lookahead patch |
-| `make unit-test` | Runs the offline tests; no checkpoint needed |
+| `make unit-test` | Runs the offline checks |
 | `make test-bolt` | Checks the Nemotron 3.5 Bolt layout on a small generated checkpoint; downloads `nemotron_bolt.py` |
 | `make test` | Runs the offline checks, then asks the model for the capital of Austria |
 | `make test-compile` | Runs the same test with compiled expert compute |
@@ -171,5 +171,5 @@ continues a run that stopped.
 | `MODEL_DIR` | Checkpoint directory to run; default `models/<name of MODEL_ID>` |
 | `ROUND_ACTIVATIONS` | `1` passes `--round-activations` |
 | `NO_FP8_KERNELS` | `1` passes `--no-fp8-kernels` |
-| `BOLT_FILE_REPO`, `BOLT_FILE_REV` | Hugging Face repository and revision of `nemotron_bolt.py`; default revision `main` |
+| `BOLT_FILE_REPO`, `BOLT_FILE_REV` | Hugging Face repository and revision of `nemotron_bolt.py` |
 | `RERUN_INTERPRETED`, `RERUN_COMPILED` | Run counts for `run`, `run-compile` and `run-compile-model`; default `2` |

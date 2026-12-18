@@ -91,7 +91,6 @@ All 2,944 experts (16.52 GB) are loaded once at startup.
 ## Nemotron 3.5 Lightning 30B: all experts in memory
 
 `nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4`, resident expert mode.
-The checkpoint's multi-token-prediction head (2.67 GB) is not loaded.
 
 | Model |  |
 |---|---|
@@ -108,15 +107,13 @@ The checkpoint's multi-token-prediction head (2.67 GB) is not loaded.
 | Expert compiled | 41.22 tok/sec | 40.69 to 42.40 tok/sec | 109.47 tok/sec | 19.64 GB | 7.6 sec |
 | Full compiled | 42.02 tok/sec | 41.70 to 43.04 tok/sec | 103.03 tok/sec | 19.64 GB | 7.6 sec |
 
-All 27 runs generated the same text. The routed experts have the layout of
-Nemotron 3 Nano 30B: each generated token selects 138 experts, 0.77 GB of
-expert weights, and none is read from disk.
+All 27 runs generated the same text. Each generated token selects 138 experts, 0.77 GB of
+expert weights.
 
 ## Nemotron 3.5 Bolt 74B: all experts in memory
 
 `nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB`, resident expert mode. Nemotron 3.5 Bolt is a
-vision-language model. The adapter runs its language model. The vision tower
-and projector stay in the checkpoint and take no memory. Nemotron 3.5 Bolt's routed experts
+vision-language model. The adapter runs its language model. Nemotron 3.5 Bolt's routed experts
 are IQ2_XXS and run on the imported Metal kernels. The model has two modes. In eager mode each MoE and Mamba block
 runs its one-token step as one compiled function on the imported fused
 kernels; full compiled mode compiles the whole decode step around them.
@@ -127,7 +124,6 @@ kernels; full compiled mode compiles the whole decode step around them.
 | Language model | 22.39 GB, 74.04 B parameters, 2.42 bits per parameter |
 | Routed experts | 17.05 GB (76% of the language model), 66.14 B parameters, IQ2_XXS, 2.06 bits per parameter |
 | Rest of the language model | 5.34 GB, 7.90 B parameters (NVFP4 4.38 B, IQ2_XXS 1.76 B, Q8_0 1.16 B, BF16 0.60 B) |
-| Vision tower and projector | 1.68 GB, 0.84 B parameters, BF16, not loaded |
 | MoE layers | 40 |
 | Experts per layer | 240, 304, 368, 432 or 496 |
 | Experts in the model | 13,824, 0.81 to 1.35 MB each |
@@ -159,8 +155,7 @@ Peak memory is 23.22 GB: the 22.39 GB language model and 0.82 GB of working memo
 | Selected in all 40 layers | 360 | 0.44 GB |
 | Loaded from the checkpoint | 0 | 0 GB |
 
-All 13,824 experts (17.05 GB) are loaded once at startup. A run has
-no expert-cache activity: 0 hits, 0 misses, 0 evictions.
+All 13,824 experts (17.05 GB) are loaded once at startup.
 
 ## Nemotron 3 Super 120B: experts streamed from the checkpoint
 
@@ -351,7 +346,7 @@ second on this machine. It generates 11.8 times as many as Nemotron 3 Super 120B
 as many as Nemotron 3 Nano 30B.
 
 Nemotron 3 Nano 30B, Nemotron 3.5 Lightning 30B and Nemotron 3.5 Bolt hold every routed expert in
-memory and read none from disk while they generate. The 63.42 GB of routed experts of Nemotron 3.5 Super VL 120B and Nemotron 3 Super 120B
+memory. The 63.42 GB of routed experts of Nemotron 3.5 Super VL 120B and Nemotron 3 Super 120B
 exceed the machine's 38.65 GB of memory. Their expert cache holds 69 of the
 512 experts of each layer, and a selected expert that is not in the cache is
 read from the checkpoint: 1.09 GB and 1.30 GB of expert weights per generated
@@ -362,8 +357,7 @@ token.
 ## Reported performance on other hardware
 
 Published figures for the same models on other hardware. The GPU figures are
-serving throughput under concurrent requests, so they are not comparable with
-the single-request figures above.
+serving throughput under concurrent requests.
 
 Nemotron 3.5 Super VL, from the
 [technical report](https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3.5-Super-and-Lightning-Technical-Report.pdf)

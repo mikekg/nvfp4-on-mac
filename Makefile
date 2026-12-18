@@ -6,9 +6,9 @@
 # MODEL_ID ?= nvidia/Llama-3.1-8B-Instruct-FP8
 # MODEL_ID ?= meta-llama/Llama-3.1-8B-Instruct
 # MODEL_ID ?= nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4
-# MODEL_ID ?= nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4
+# MODEL_ID ?= nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4
 # MODEL_ID ?= nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB
-MODEL_ID   ?= nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4
+MODEL_ID   ?= nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4
 # MODEL_DIR=<path> runs a checkpoint that is already on disk somewhere else.
 MODEL_DIR  ?= models/$(notdir $(MODEL_ID))
 
@@ -39,8 +39,7 @@ GSM8K_LIMIT ?=
 PROMPT_TEST  := What is the capital of Austria?
 PROMPT_ESSAY := Write a 500-word essay about the beauty of Austria and its capital city.
 
-# What a target that runs the model needs. The checkpoint is fetched only when
-# MODEL_DIR holds none; `make download` always resumes or refreshes it.
+# What a target that runs the model needs.
 READY := install patch $(if $(BOLT),$(BOLT_FILE)) $(MODEL_DIR)/config.json
 
 .PHONY: download model install patch unit-test test-bolt test test-compile \
