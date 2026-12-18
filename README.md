@@ -68,4 +68,4 @@ make gsm8k
 ```
 
 Five-shot GSM8K with [lm-eval](https://github.com/EleutherAI/lm-evaluation-harness);
-scores are in [PERFORMANCE.md](PERFORMANCE.md#the-models-side-by-side).
+scores are in [PERFORMANCE.md](PERFORMANCE.md).
