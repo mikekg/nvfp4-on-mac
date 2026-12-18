@@ -1,8 +1,8 @@
 # Run Nemotron models on a Mac
 
-`nvfp4-stream` runs NVIDIA Nemotron models, and a few other model types,
-locally on an Apple Silicon Mac, directly from the compressed tensors
-published on Hugging Face.
+`nvfp4-stream` runs Nemotron ModelOpt (and a few other) models locally on an
+Apple Silicon Mac, directly from the compressed tensors published on Hugging
+Face.
 
 NVFP4 checkpoints:
 
