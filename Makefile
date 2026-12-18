@@ -15,10 +15,6 @@ MODEL_DIR  ?= models/$(notdir $(MODEL_ID))
 VENV       := .venv
 PY         := $(VENV)/bin/python3
 PIP        := $(VENV)/bin/pip
-# ROUND_ACTIVATIONS=1 passes --round-activations (activations rounded to NVFP4).
-ROUND_ACTIVATIONS ?=
-# NO_FP8_KERNELS=1 passes --no-fp8-kernels (FP8 weights expanded to BF16).
-NO_FP8_KERNELS ?=
 # Nemotron 3.5 Bolt runs its IQ2_XXS experts, NVFP4 Mamba projections and
 # one-token block steps on txgsync's model file, downloaded from its repository.
 # BOLT_FILE_REV=<commit, tag or branch> selects another revision of it.
@@ -26,8 +22,7 @@ BOLT_FILE_REPO ?= txgsync/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-MLX
 BOLT_FILE_REV  ?=
 BOLT_FILE      := third_party/nemotron_bolt.py
 BOLT           := $(findstring Bolt,$(MODEL_ID) $(MODEL_DIR))
-RUN        := $(VENV)/bin/nvfp4-stream --verbose $(if $(ROUND_ACTIVATIONS),--round-activations) \
-	$(if $(NO_FP8_KERNELS),--no-fp8-kernels) $(if $(BOLT),--model-file $(BOLT_FILE))
+RUN        := $(VENV)/bin/nvfp4-stream --verbose $(if $(BOLT),--model-file $(BOLT_FILE))
 
 MLX_LM_DIR := mlx-lm
 EXPERT_BUDGET_GIB := 8
@@ -97,8 +92,6 @@ gsm8k: $(READY)
 	$(VENV)/bin/nvfp4-eval --model $(MODEL_DIR) \
 		--expert-budget-gib $(EXPERT_BUDGET_GIB) \
 		$(if $(GSM8K_LIMIT),--limit $(GSM8K_LIMIT)) \
-		$(if $(ROUND_ACTIVATIONS),--round-activations) \
-		$(if $(NO_FP8_KERNELS),--no-fp8-kernels) \
 		$(if $(BOLT),--model-file $(BOLT_FILE))
 
 # The Bolt layout on a small generated checkpoint. Needs the model file.

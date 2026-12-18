@@ -169,7 +169,5 @@ continues a run that stopped.
 |---|---|
 | `MODEL_ID` | Hugging Face repository to download; default Nemotron 3.5 Lightning 30B |
 | `MODEL_DIR` | Checkpoint directory to run; default `models/<name of MODEL_ID>` |
-| `ROUND_ACTIVATIONS` | `1` passes `--round-activations` |
-| `NO_FP8_KERNELS` | `1` passes `--no-fp8-kernels` |
 | `BOLT_FILE_REPO`, `BOLT_FILE_REV` | Hugging Face repository and revision of `nemotron_bolt.py` |
 | `RERUN_INTERPRETED`, `RERUN_COMPILED` | Run counts for `run`, `run-compile` and `run-compile-model`; default `2` |
