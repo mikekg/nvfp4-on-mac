@@ -14,12 +14,7 @@ MODEL_DIR  ?= models/$(notdir $(MODEL_ID))
 VENV       := .venv
 PY         := $(VENV)/bin/python3
 PIP        := $(VENV)/bin/pip
-# ROUND_ACTIVATIONS=1 passes --round-activations (activations rounded to NVFP4).
-ROUND_ACTIVATIONS ?=
-# NO_FP8_KERNELS=1 passes --no-fp8-kernels (FP8 weights expanded to BF16).
-NO_FP8_KERNELS ?=
-RUN        := $(VENV)/bin/nvfp4-stream --verbose $(if $(ROUND_ACTIVATIONS),--round-activations) \
-	$(if $(NO_FP8_KERNELS),--no-fp8-kernels)
+RUN        := $(VENV)/bin/nvfp4-stream --verbose
 
 MLX_LM_DIR := mlx-lm
 EXPERT_BUDGET_GIB := 8
@@ -83,9 +78,7 @@ gsm8k: $(READY)
 	$(PY) tests/test_evaluate.py
 	$(VENV)/bin/nvfp4-eval --model $(MODEL_DIR) \
 		--expert-budget-gib $(EXPERT_BUDGET_GIB) \
-		$(if $(GSM8K_LIMIT),--limit $(GSM8K_LIMIT)) \
-		$(if $(ROUND_ACTIVATIONS),--round-activations) \
-		$(if $(NO_FP8_KERNELS),--no-fp8-kernels)
+		$(if $(GSM8K_LIMIT),--limit $(GSM8K_LIMIT))
 
 test: unit-test $(READY)
 	$(RUN) --model $(MODEL_DIR) --expert-budget-gib $(EXPERT_BUDGET_GIB) \

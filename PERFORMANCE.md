@@ -341,8 +341,8 @@ make run-compile       MODEL_DIR=<checkpoint> RERUN_COMPILED=3
 make run-compile-model MODEL_DIR=<checkpoint> RERUN_COMPILED=3
 
 # Nemotron 3 Super 120B: eager, expert compiled
-make run         MODEL_DIR=<Nemotron 3 Super 120B checkpoint> RERUN_INTERPRETED=3 NO_FP8_KERNELS=1
-make run-compile MODEL_DIR=<Nemotron 3 Super 120B checkpoint> RERUN_COMPILED=3 NO_FP8_KERNELS=1
+make run         MODEL_DIR=<Nemotron 3 Super 120B checkpoint> RERUN_INTERPRETED=3
+make run-compile MODEL_DIR=<Nemotron 3 Super 120B checkpoint> RERUN_COMPILED=3
 
 # Nemotron 3.5 Super VL 120B: eager, expert compiled
 make run         MODEL_DIR=<Nemotron 3.5 Super VL 120B checkpoint> RERUN_INTERPRETED=3
