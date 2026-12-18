@@ -55,7 +55,7 @@ selects another checkpoint.
   --prompt "What is the capital of Austria?" --max-tokens 50 --speed
 ```
 
-`nvfp4-stream --help` lists the options.
+[OPTIONS.md](OPTIONS.md) lists the options.
 
 ## GSM8K accuracy
 
