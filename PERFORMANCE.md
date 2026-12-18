@@ -8,7 +8,6 @@ Apple M3 Pro, 36 GiB unified memory. One request, 500 generated tokens.
 | Nemotron 3 Nano 30B | 31.58 B | 19.34 GB | 39.66 | 95.74 | 20.07 GB | 0 GB | n/a | 90.45% / 90.45% |
 | Nemotron 3.5 Lightning 30B | 31.58 B | 18.89 GB | 41.47 | 106.51 | 19.64 GB | 0 GB | n/a | 83.32% / 86.50% |
 | Nemotron 3.5 Super VL 120B | 120.67 B | 71.53 GB | 2.42 | 2.59 | 17.35 GB | 1.09 GB | 60.1% | n/a |
-| Nemotron 3 Super 120B | 120.67 B | 74.41 GB | 1.84 | 2.49 | 24.88 GB | 1.30 GB | 52.4% | n/a |
 
-The two 120B models hold 69 of the 512 experts of each layer in an 8 GiB
-cache and read the others from the SSD as the router selects them.
+Nemotron 3.5 Super VL 120B holds 69 of the 512 experts of each layer in an
+8 GiB cache and reads the others from the SSD as the router selects them.
