@@ -18,12 +18,12 @@ from .runtime import expert_plan, routed_mlp
 def _parser() -> argparse.ArgumentParser:
     """Build the nvfp4-stream command line."""
     parser = argparse.ArgumentParser(
-        description="Run a ModelOpt NVFP4 or FP8 checkpoint on MLX from its original safetensors"
+        description="Run a Nemotron ModelOpt (or other supported) checkpoint on MLX"
     )
-    parser.add_argument("--model", required=True, help="local Hugging Face checkpoint directory")
-    parser.add_argument("--prompt", default="Hello", help="one user message")
-    parser.add_argument("--output", type=Path, help="write generated text to this file")
-    parser.add_argument("--stats-output", type=Path, help="write run metrics as JSON")
+    parser.add_argument("--model", metavar="DIR", required=True, help="local Hugging Face checkpoint directory")
+    parser.add_argument("--prompt", metavar="TEXT", default="Hello", help="one user message (default: Hello)")
+    parser.add_argument("--output", metavar="FILE", type=Path, help="write generated text to this file")
+    parser.add_argument("--stats-output", metavar="FILE", type=Path, help="write run metrics as JSON")
     parser.add_argument(
         "--verbose",
         action=argparse.BooleanOptionalAction,
@@ -44,16 +44,16 @@ def _parser() -> argparse.ArgumentParser:
         help="report per-run expert-cache statistics",
     )
     parser.add_argument(
-        "--max-tokens", type=int, default=1, help="tokens to generate (default: 1)"
+        "--max-tokens", metavar="N", type=int, default=1, help="tokens to generate (default: 1)"
     )
     parser.add_argument(
-        "--prefill-chunk",
+        "--prefill-chunk", metavar="N",
         type=int,
         help="prompt tokens processed at once (default: 2048 with all experts "
         "in memory, else what one layer's expert cache holds)",
     )
     parser.add_argument(
-        "--expert-budget-gib",
+        "--expert-budget-gib", metavar="GIB",
         type=float,
         default=8.0,
         help="memory for the expert cache in stream mode (default: 8)",
@@ -67,24 +67,25 @@ def _parser() -> argparse.ArgumentParser:
         "(default: auto, resident when the checkpoint fits in memory)",
     )
     parser.add_argument(
-        "--workers", type=int, default=6, help="threads that read experts (default: 6)"
+        "--workers", metavar="N", type=int, default=6, help="threads that read experts (default: 6)"
     )
     parser.add_argument(
-        "--device", choices=("metal", "cpu"), default="metal", help="MLX device"
+        "--device", choices=("metal", "cpu"), default="metal", help="MLX device (default: metal)"
     )
     parser.add_argument(
-        "--temp", type=float, default=0.0, help="sampling temperature (default: 0, greedy)"
+        "--temp", metavar="FLOAT", type=float, default=0.0, help="sampling temperature (default: 0, greedy)"
     )
     parser.add_argument(
-        "--top-p", type=float, default=1.0, help="nucleus sampling threshold (default: 1)"
+        "--top-p", metavar="FLOAT", type=float, default=1.0, help="nucleus sampling threshold (default: 1)"
     )
     parser.add_argument(
         "--raw-prompt", action="store_true", help="skip the chat template"
     )
     parser.add_argument(
-        "--no-think",
-        action="store_true",
-        help="ask the chat template for an answer without thinking",
+        "--think",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="--no-think asks the chat template for an answer without thinking",
     )
     parser.add_argument(
         "--trust-remote-code",
@@ -97,7 +98,7 @@ def _parser() -> argparse.ArgumentParser:
         help="print the checkpoint summary and exit without loading",
     )
     parser.add_argument(
-        "--mlx-cache-gib",
+        "--mlx-cache-gib", metavar="GIB",
         type=float,
         default=0.5,
         help="limit of MLX's buffer cache (default: 0.5)",
@@ -123,7 +124,7 @@ def _parser() -> argparse.ArgumentParser:
         help="--no-fp8-kernels expands FP8 weights to BF16 while loading",
     )
     parser.add_argument(
-        "--runs", type=int, default=1, help="generate this many times in one process"
+        "--runs", metavar="N", type=int, default=1, help="generate this many times in one process (default: 1)"
     )
     return parser
 
@@ -211,7 +212,7 @@ def main(argv=None) -> None:
                 [{"role": "user", "content": prompt}],
                 add_generation_prompt=True,
                 return_dict=False,
-                **({"enable_thinking": False} if args.no_think else {}),
+                **({} if args.think else {"enable_thinking": False}),
             )
         if args.compile_model:
             from .compile_model import enable_model_compile

@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "nvfp4-stream"
 version = "0.1.0"
-description = "Direct ModelOpt-layout NVFP4 inference on Apple Silicon"
+description = "Run Nemotron ModelOpt (and a few other) models on Apple Silicon with MLX"
 requires-python = ">=3.11"
 dependencies = ["numpy>=1.26", "mlx>=0.32.3"]
 

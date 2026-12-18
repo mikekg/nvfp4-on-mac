@@ -5,7 +5,7 @@
 Nemotron-H checkpoints combine Mamba and attention sequence-mixing layers with
 dense or mixture-of-experts (MoE) feed-forward layers. In an MoE model, most
 of the weight bytes are in expert feed-forward networks. Each MoE layer has
-many experts, but a router selects only the top-K experts needed for each
+many experts, but a router selects only the top-k experts needed for each
 token.
 
 This divides the model into two kinds of data:
@@ -22,7 +22,7 @@ unified memory.
 
 Before inference, `ModelOptIndex` reads the checkpoint configuration and
 safetensors headers. It records the file and byte range of every expert tensor
-without loading the tensor data. mlx-lm then loads the common model weights.
+without loading the tensor data. MLX-LM then loads the common model weights.
 The index validates each layer's expert layout and records its projection
 formats.
 
@@ -35,10 +35,10 @@ expert 10 in another layer.
 Inference then follows this path:
 
 1. Prefill begins by processing a chunk of prompt tokens.
-2. At each MoE layer, the router selects top-K expert IDs for those tokens.
+2. At each MoE layer, the router selects top-k expert IDs for those tokens.
 3. The layer's pool checks which selected experts are already cached.
-4. Missing experts are read from their safetensors byte ranges and
-   copied into cache slots in unified memory.
+4. Missing experts are read from their safetensors byte ranges and copied
+   into cache slots in unified memory.
 5. Router expert IDs are remapped to their current slot IDs.
 6. The NVFP4 expert computation runs from the cached slots.
 7. Decode generates one token at a time and repeats the same lookup at every
@@ -64,13 +64,13 @@ A load is classified as:
 
 Every miss loads an expert, so `misses = cold_misses + capacity_misses`.
 
-`ExpertReader` reads experts from the checkpoint. It
-groups nearby tensor ranges into larger reads and uses `--workers` reader
-threads for independent ranges. The fill is synchronous: expert computation
+`ExpertReader` reads experts from the checkpoint. It groups nearby tensor
+ranges into larger reads and uses `--workers` reader threads for independent
+ranges. The fill is synchronous: expert computation
 waits until the selected experts are in their slots.
 
 `--expert-budget-gib` is the total expert-cache budget across all MoE layers.
-It determines one common slot count per layer, and must provide at least top-K
+It determines one common slot count per layer, and must provide at least top-k
 slots in every layer.
 
 ## Resident mode
@@ -85,8 +85,8 @@ the router selects experts 17 and 347, the NVFP4 computation reads indices 17
 and 347 directly.
 
 `auto` selects resident mode when the checkpoint source bytes fit within 75%
-of physical memory minus 4 GiB; otherwise it selects streaming.
-For checkpoints with routed experts, `--expert-mode resident` and
+of physical memory minus 4 GiB; otherwise it selects streaming. For
+checkpoints with routed experts, `--expert-mode resident` and
 `--expert-mode stream` override that choice.
 
 ## Dense-only checkpoints
@@ -119,8 +119,8 @@ to the cache capacity. `--prefill-chunk` overrides either default.
 fixed MLX tensors, so their contents change without recompilation.
 
 `--compile-model` compiles the complete one-token decode step of a Nemotron-H
-model in resident expert mode. MLX-LM's caches
-determine what the compiled step carries:
+model in resident expert mode. MLX-LM's caches determine what the compiled
+step carries:
 
 - Mamba state compiles as it is. MLX-LM keeps the convolution history and SSM
   state as arrays in a list, and a compiled step that registers those lists as
@@ -136,8 +136,9 @@ positions. At the first one-token step the cache state becomes arrays only: the
 key and value buffers and the write position. The compiled step writes the new
 key and value at that position, masks attention to the positions written so
 far, and advances the position, all as array operations, so the same compiled
-program serves every token. Prefill and batches run interpreted. When the buffer is full, one interpreted step grows it
-by 256 positions and decode is compiled again for the larger buffer.
+program serves every token. Prefill and batches run interpreted. When the
+buffer is full, one interpreted step grows it by 256 positions and decode is
+compiled again for the larger buffer.
 
 A compiled step rewrites and attends over the whole buffer for each token, so
 its attention cost follows the buffer capacity.
@@ -204,7 +205,7 @@ Every run reports:
 |---|---|
 | `nemotron_h` | dense, MoE and mixed checkpoints |
 | `nemotron_h_omni` (Nemotron 3.5 Super VL) | the language model: `llm_config` and the `language_model.` tensors |
-| `qwen3_5_moe` | the text model; three expert projections with SwiGLU |
+| `qwen3_5_moe` | the language model; three expert projections with SwiGLU |
 | `llama`, `qwen2` | dense checkpoints |
 
 Quantization metadata is `NVFP4`, `MIXED_PRECISION` or `FP8`; routed experts

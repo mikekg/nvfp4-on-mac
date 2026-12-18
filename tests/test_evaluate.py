@@ -17,7 +17,7 @@ def run():
     seen = []
 
     def fake_stream(model, tokenizer, prompt, **kwargs):
-        """Yield the pieces in place of mlx-lm's stream_generate."""
+        """Yield the pieces in place of MLX-LM's stream_generate."""
         seen.append(kwargs)
         for count, piece in enumerate(pieces, 1):
             yield SimpleNamespace(text=piece, prompt_tokens=len(prompt), generation_tokens=count)

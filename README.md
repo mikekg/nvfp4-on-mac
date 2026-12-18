@@ -21,7 +21,8 @@ Other formats:
 
 NVFP4 is an adaptive 4-bit floating point format with per-block scaling. To
 see it run on a GPU, including the free Colab T4 tier, see
-[nvfp4-on-turing](https://github.com/mikekg/nvfp4-on-turing).
+[NVFP4 on Google Colab](https://colab.research.google.com/github/mikekg/nvfp4-on-turing/blob/main/nvfp4-turing-t4-colab.ipynb)
+([repo](https://github.com/mikekg/nvfp4-on-turing)).
 
 A checkpoint that fits in unified memory is loaded whole. A larger one keeps
 its routed experts on the SSD and holds the most recently used ones in a
@@ -43,7 +44,7 @@ cd nvfp4-on-mac
 make test
 ```
 
-`make test` installs MLX, mlx-lm and the adapter, downloads Nemotron 3.5
+`make test` installs MLX, MLX-LM and the adapter, downloads Nemotron 3.5
 Lightning 30B, runs the offline checks and asks the model for the capital of
 Austria. `MODEL_ID=<Hugging Face repository>` or `MODEL_DIR=<directory>`
 selects another checkpoint.

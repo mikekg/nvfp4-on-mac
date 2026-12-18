@@ -41,7 +41,7 @@ class AdapterLM(MLXLM):
 
     def generate_until(self, requests) -> list[str]:
         """Answer each request greedily, stopping at its stop strings."""
-        # ponytail: one request at a time; mlx-lm's batch_generate is the
+        # ponytail: one request at a time; MLX-LM's batch_generate is the
         # upgrade path.
         completions = []
         started = time.perf_counter()
@@ -79,38 +79,62 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Score a local checkpoint on five-shot GSM8K"
     )
-    parser.add_argument("--model", required=True, help="local Hugging Face checkpoint directory")
-    parser.add_argument("--limit", type=int, help="score only the first N questions")
+    parser.add_argument("--model", metavar="DIR", required=True, help="local Hugging Face checkpoint directory")
+    parser.add_argument("--limit", metavar="N", type=int, help="score only the first N questions")
     parser.add_argument(
-        "--max-tokens", type=int, default=512, help="tokens generated per question (default: 512)"
+        "--max-tokens", metavar="N", type=int, default=512, help="tokens generated per question (default: 512)"
     )
     parser.add_argument(
-        "--chat-template-args",
+        "--chat-template-args", metavar="JSON",
         type=json.loads,
         default={"enable_thinking": False},
         help='JSON arguments for the chat template (default: \'{"enable_thinking": false}\')',
     )
     parser.add_argument(
-        "--output-dir",
+        "--output-dir", metavar="DIR",
         type=Path,
         default=Path("eval-results"),
         help="directory for the scores, the answers and the resume file",
     )
     parser.add_argument(
-        "--prefill-chunk",
+        "--prefill-chunk", metavar="N",
         type=int,
         help="prompt tokens processed at once (default: 512 with all experts "
         "in memory, else what one layer's expert cache holds)",
     )
     # The options of nvfp4-stream.
-    parser.add_argument("--mlx-cache-gib", type=float, default=0.5)
-    parser.add_argument("--expert-budget-gib", type=float, default=8.0)
     parser.add_argument(
-        "--expert-mode", choices=("auto", "resident", "stream"), default="auto"
+        "--mlx-cache-gib",
+        metavar="GIB",
+        type=float,
+        default=0.5,
+        help="limit of MLX's buffer cache (default: 0.5)",
     )
-    parser.add_argument("--round-activations", action="store_true")
     parser.add_argument(
-        "--fp8-kernels", action=argparse.BooleanOptionalAction, default=True
+        "--expert-budget-gib",
+        metavar="GIB",
+        type=float,
+        default=8.0,
+        help="memory for the expert cache in stream mode (default: 8)",
+    )
+    parser.add_argument(
+        "--expert-mode",
+        choices=("auto", "resident", "stream"),
+        default="auto",
+        help="resident holds every routed expert in memory, stream reads "
+        "experts from the checkpoint as the router selects them "
+        "(default: auto, resident when the checkpoint fits in memory)",
+    )
+    parser.add_argument(
+        "--round-activations",
+        action="store_true",
+        help="round activations to NVFP4 before each NVFP4 matmul",
+    )
+    parser.add_argument(
+        "--fp8-kernels",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="--no-fp8-kernels expands FP8 weights to BF16 while loading",
     )
     return parser
 
