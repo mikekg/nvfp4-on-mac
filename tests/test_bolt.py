@@ -331,7 +331,7 @@ def run(model_file):
                 assert model.layers[1].mixer.gate.weight.shape == (12, H)
                 assert model.layers[4].mixer.gate.weight.shape == (16, H)
                 whole = error(model(tokens), want)
-                # The same tokens through a cache: long chunk, short chunk, single tokens.
+                # The same tokens through a cache: two chunks, then single tokens.
                 cache = model.make_cache()
                 pieces = [
                     model(tokens[:, :37], cache=cache),

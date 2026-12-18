@@ -682,7 +682,7 @@ def _bolt_block(block, bolt):
             )
 
         def __call__(self, x, mask=None, cache=None):
-            """Run a one-token step on the fused kernel, other calls on MLX-LM's block."""
+            """Run a one-token step on the fused kernel, the rest on MLX-LM's block."""
             if x.shape[:2] == (1, 1) and mask is None:
                 if self.block_type == "E":
                     return self._moe(x)
