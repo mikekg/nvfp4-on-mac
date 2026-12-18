@@ -267,9 +267,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--model-file",
         type=Path,
-        help="Nemotron 3.5 Bolt: path to txgsync's nemotron_bolt.py, whose "
-        "IQ2_XXS and NVFP4 layers and one-token block kernels are imported "
-        "as they are; default: the file model_files.json names for the model",
+        help="Nemotron 3.5 Bolt: path to txgsync's nemotron_bolt.py; "
+        "default: the file model_files.json names for the model",
     )
     parser.add_argument(
         "--check-only",
