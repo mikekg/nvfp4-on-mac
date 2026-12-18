@@ -113,9 +113,9 @@ continues a run that stopped.
 | `make test` | Runs the offline checks, then asks the model for the capital of Austria |
 | `make test-compile` | Runs the same test with compiled expert compute |
 | `make test-compile-model` | Runs the same test with the whole decode step compiled |
-| `make run` | Runs the essay `RERUN_INTERPRETED` times and writes the metrics to `interpreted-runs.json` |
-| `make run-compile` | Runs the essay with `--compile` `RERUN_COMPILED` times and writes the metrics to `compile-runs.json` |
-| `make run-compile-model` | Runs the essay with `--compile-model` `RERUN_COMPILED` times and writes the metrics to `compile-model-runs.json` |
+| `make run` | Runs the essay and writes the metrics to `interpreted-runs.json` |
+| `make run-compile` | Runs the essay with `--compile` and writes the metrics to `compile-runs.json` |
+| `make run-compile-model` | Runs the essay with `--compile-model` and writes the metrics to `compile-model-runs.json` |
 | `make metal-bench` | Times a 500-token essay on Metal |
 | `make cpu-bench` | Times the short capital-of-Austria prompt CPU-only |
 | `make gsm8k` | Scores the checkpoint on five-shot GSM8K with lm-eval; `GSM8K_LIMIT=<n>` scores the first n questions |
@@ -126,4 +126,3 @@ continues a run that stopped.
 |---|---|
 | `MODEL_ID` | Hugging Face repository to download; default Nemotron 3.5 Lightning 30B |
 | `MODEL_DIR` | Checkpoint directory to run; default `models/<name of MODEL_ID>` |
-| `RERUN_INTERPRETED`, `RERUN_COMPILED` | Run counts for `run`, `run-compile` and `run-compile-model`; default `2` |
