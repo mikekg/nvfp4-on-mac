@@ -174,9 +174,6 @@ The adapter supplies:
 - The header-only checkpoint index, the range reader and the expert pools that
   make streaming possible.
 
-`patches/mlx-lm-skip-final-lookahead.patch` stops MLX-LM's generation loop
-from computing a token past `--max-tokens`.
-
 ## Reported data
 
 Every run reports:

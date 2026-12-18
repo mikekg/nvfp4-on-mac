@@ -27,9 +27,9 @@ PROMPT_TEST  := What is the capital of Austria?
 PROMPT_ESSAY := Write a 500-word essay about the beauty of Austria and its capital city.
 
 # What a target that runs the model needs.
-READY := install patch $(MODEL_DIR)/config.json
+READY := install $(MODEL_DIR)/config.json
 
-.PHONY: download model install patch unit-test test test-compile \
+.PHONY: download model install unit-test test test-compile \
 	test-compile-model run run-compile run-compile-model all metal-bench \
 	cpu-bench gsm8k clean
 
@@ -54,19 +54,8 @@ install: $(VENV)/bin/python3
 	$(PIP) install -q -e $(MLX_LM_DIR)
 	$(PIP) install -q -e .
 
-patch:
-	@patch="$(abspath patches/mlx-lm-skip-final-lookahead.patch)"; \
-		if git -C "$(MLX_LM_DIR)" apply --check "$$patch" 2>/dev/null; then \
-			git -C "$(MLX_LM_DIR)" apply "$$patch" || exit 1; \
-		elif git -C "$(MLX_LM_DIR)" apply --reverse --check "$$patch" 2>/dev/null; then \
-			echo "$$patch already applied, skipping"; \
-		else \
-			git -C "$(MLX_LM_DIR)" apply --check "$$patch"; \
-			exit 1; \
-		fi
-
 # Offline checks.
-unit-test: install patch
+unit-test: install
 	$(PY) tests/test_cli.py
 	$(PY) tests/test_resident.py
 	$(PY) tests/test_compile_model.py
