@@ -61,11 +61,10 @@ def bolt_model_file(
     return model_file
 
 
-def _parser() -> argparse.ArgumentParser:
-    """Build the nvfp4-stream command line."""
-    parser = argparse.ArgumentParser(
-        description="Run a Nemotron ModelOpt (or other supported) checkpoint on MLX"
-    )
+def add_model_options(
+    parser: argparse.ArgumentParser, max_tokens: int, resident_chunk: int
+) -> None:
+    """Add the options nvfp4-stream and nvfp4-eval share."""
     parser.add_argument(
         "--model",
         metavar="DIR",
@@ -151,8 +150,32 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--compile-model",
         action="store_true",
-        help="compile the whole one-token decode step "
-        "(Nemotron-H checkpoints that fit in memory)",
+        help="let the tokenizer run code from the checkpoint, and import "
+        "the model file a checkpoint names",
+    )
+    parser.add_argument(
+        "--model-file",
+        metavar="FILE",
+        type=Path,
+        help="Nemotron 3.5 Bolt: path to txgsync's nemotron_bolt.py "
+        "(default: the file model_files.json names for the model)",
+    )
+
+
+def _parser() -> argparse.ArgumentParser:
+    """Build the nvfp4-stream command line."""
+    parser = argparse.ArgumentParser(
+        description="Run a Nemotron ModelOpt (or other supported) checkpoint on MLX"
+    )
+    add_model_options(parser, max_tokens=1, resident_chunk=2048)
+    parser.add_argument(
+        "--prompt",
+        metavar="TEXT",
+        default="Hello",
+        help="one user message (default: Hello)",
+    )
+    parser.add_argument(
+        "--output", metavar="FILE", type=Path, help="write generated text to this file"
     )
     parser.add_argument(
         "--stats-output", metavar="FILE", type=Path, help="write run metrics as JSON"
@@ -252,25 +275,6 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--raw-prompt", action="store_true", help="skip the chat template"
-    )
-    parser.add_argument(
-        "--think",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="--no-think asks the chat template for an answer without thinking",
-    )
-    parser.add_argument(
-        "--trust-remote-code",
-        action="store_true",
-        help="let the tokenizer run code from the checkpoint, and import "
-        "the model file a checkpoint names",
-    )
-    parser.add_argument(
-        "--model-file",
-        metavar="FILE",
-        type=Path,
-        help="Nemotron 3.5 Bolt: path to txgsync's nemotron_bolt.py "
-        "(default: the file model_files.json names for the model)",
     )
     parser.add_argument(
         "--check-only",

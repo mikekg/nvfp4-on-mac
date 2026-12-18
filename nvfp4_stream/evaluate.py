@@ -19,7 +19,7 @@ from mlx_lm.generate import stream_generate
 from mlx_lm.sample_utils import make_sampler
 from tqdm import tqdm
 
-from .cli import bolt_model_file
+from .cli import add_model_options, bolt_model_file
 from .index import ModelOptIndex
 from .runtime import aggregate_stats, expert_plan, streaming_model
 
@@ -104,54 +104,6 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path("eval-results"),
         help="directory for the scores, the answers and the resume file",
-    )
-    parser.add_argument(
-        "--model-file",
-        metavar="FILE",
-        type=Path,
-        help="Nemotron 3.5 Bolt: path to txgsync's nemotron_bolt.py "
-        "(default: the file model_files.json names for the model)",
-    )
-    parser.add_argument(
-        "--prefill-chunk",
-        metavar="N",
-        type=int,
-        help="prompt tokens processed at once (default: 512 with all experts "
-        "in memory, else what one layer's expert cache holds)",
-    )
-    # The options of nvfp4-stream.
-    parser.add_argument(
-        "--mlx-cache-gib",
-        metavar="GIB",
-        type=float,
-        default=0.5,
-        help="limit of MLX's buffer cache (default: 0.5)",
-    )
-    parser.add_argument(
-        "--expert-budget-gib",
-        metavar="GIB",
-        type=float,
-        default=8.0,
-        help="memory for the expert cache in stream mode (default: 8)",
-    )
-    parser.add_argument(
-        "--expert-mode",
-        choices=("auto", "resident", "stream"),
-        default="auto",
-        help="resident holds every routed expert in memory, stream reads "
-        "experts from the checkpoint as the router selects them "
-        "(default: auto, resident when the checkpoint fits in memory)",
-    )
-    parser.add_argument(
-        "--round-activations",
-        action="store_true",
-        help="round activations to NVFP4 before each NVFP4 matmul",
-    )
-    parser.add_argument(
-        "--fp8-kernels",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="--no-fp8-kernels expands FP8 weights to BF16 while loading",
     )
     return parser
 
