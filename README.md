@@ -22,7 +22,8 @@ Other formats:
 
 NVFP4 is an adaptive 4-bit floating point format with per-block scaling. To
 see it run on a GPU, including the free Colab T4 tier, see
-[nvfp4-on-turing](https://github.com/mikekg/nvfp4-on-turing).
+[NVFP4 on Google Colab](https://colab.research.google.com/github/mikekg/nvfp4-on-turing/blob/main/nvfp4-turing-t4-colab.ipynb)
+([repo](https://github.com/mikekg/nvfp4-on-turing)).
 
 A checkpoint that fits in unified memory is loaded whole. A larger one keeps
 its routed experts on the SSD and holds the most recently used ones in a
@@ -68,8 +69,8 @@ Metal kernels of
 
 ### Credits
 
-- The Metal kernels that run Nemotron 3.5 Bolt here are txgsync's work: the IQ2_XXS and
-  NVFP4 layers and the fused one-token MoE and Mamba steps of
+- The Metal kernels that run Nemotron 3.5 Bolt here are txgsync's work: the
+  IQ2_XXS and NVFP4 layers and the fused one-token MoE and Mamba steps of
   `nemotron_bolt.py` (Apache-2.0 and MIT), published in
   [txgsync/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-MLX](https://huggingface.co/txgsync/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-MLX).
 - That file credits its sources: the IQ2_XXS grid table is llama.cpp's

@@ -111,8 +111,8 @@ single value. `--no-fp8-kernels` expands every FP8 tensor.
 
 ## Nemotron 3.5 Bolt
 
-Nemotron 3.5 Bolt's checkpoint is a vision-language wrapper (`model_type=nemotron_h_omni`)
-around a Nemotron-H language model whose MoE layers each have their own expert
+Nemotron 3.5 Bolt's checkpoint is a vision-language wrapper
+(`model_type=nemotron_h_omni`) around a Nemotron-H language model whose MoE layers each have their own expert
 count and width (`block_configs`). The loader builds MLX-LM's Nemotron-H model
 from the language config, takes the `language_model.` tensors, and gives every
 MoE layer a mixer of its own size. Three weight formats then get their layers:
@@ -133,10 +133,9 @@ each byte (`u = q + 128`) and sets `scale = d` and `bias = -128 * d`: the same
 weights, one byte each.
 
 `nemotron_bolt.py` is imported from the path given by `--model-file`. The
-loader uses six names from it: the layers
-`IQ2SwitchMLP`, `IQ2Linear` and `NVFP4Linear`, the block splitter
-`iq2xxs_planes`, and the one-token block functions `moe_decode` and
-`mamba_decode`.
+loader uses six names from it: the layers `IQ2SwitchMLP`, `IQ2Linear` and
+`NVFP4Linear`, the block splitter `iq2xxs_planes`, and the one-token block
+functions `moe_decode` and `mamba_decode`.
 
 A step of one token of one sequence takes the fused path. Each MoE and Mamba
 block is wrapped in a block of this package that calls `moe_decode` or
@@ -152,9 +151,9 @@ function with the same layers. The attention blocks are MLX-LM's.
 The fused MoE kernel reads the router matrix as BF16, so Nemotron 3.5 Bolt's
 router runs in BF16.
 
-The experts load with the rest of the model, one layer
-at a time, so that a layer's stacked experts replace the per-expert tensors
-before the next layer is read.
+The experts load with the rest of the model, one layer at a time, so that a
+layer's stacked experts replace the per-expert tensors before the next layer
+is read.
 
 ## Prefill and compilation
 
@@ -185,8 +184,9 @@ key and value at that position, masks attention to the positions written so
 far, and advances the position, all as array operations, so the same compiled
 program serves every token. Llama and Qwen attention also read that position
 for their rotary embedding; while the cache is compiled it hands them the
-position array, so each token is rotated by its own position. Prefill and batches run interpreted. When the buffer is full, one interpreted step grows it
-by 256 positions and decode is compiled again for the larger buffer.
+position array, so each token is rotated by its own position. Prefill and
+batches run interpreted. When the buffer is full, one interpreted step grows
+it by 256 positions and decode is compiled again for the larger buffer.
 
 A compiled step rewrites and attends over the whole buffer for each token, so
 its attention cost follows the buffer capacity.

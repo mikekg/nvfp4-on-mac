@@ -107,12 +107,14 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--model-file",
+        metavar="FILE",
         type=Path,
-        help="Nemotron 3.5 Bolt: path to nemotron_bolt.py "
+        help="Nemotron 3.5 Bolt: path to txgsync's nemotron_bolt.py "
         "(default: the file model_files.json names for the model)",
     )
     parser.add_argument(
         "--prefill-chunk",
+        metavar="N",
         type=int,
         help="prompt tokens processed at once (default: 512 with all experts "
         "in memory, else what one layer's expert cache holds)",
